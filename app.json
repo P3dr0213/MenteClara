@@ -21,6 +21,12 @@
       "expo-secure-store",
       "expo-notifications",
       "expo-sharing"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "e2dbf61a-14d4-472d-8ea6-a6e9666f6b6c"
+      }
+    },
+    "owner": "p3dr0213"
   }
 }

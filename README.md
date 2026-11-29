@@ -143,6 +143,29 @@ EXPO_PUBLIC_API_URL=http://127.0.0.1:3001 ANDROID_SERIAL=SERIAL npx expo start -
 
 O Metro abre a build de desenvolvimento no aparelho escolhido. A porta `8081` pode já estar ocupada por outro projeto; nesse caso, use outra porta livre e encaminhe a mesma porta com `adb reverse`. Repita os comandos de encaminhamento para cada aparelho USB que for usar. O túnel precisa ser configurado novamente após desconectar o cabo ou reiniciar o celular.
 
+## Usar o app sem o PC
+
+Para usar o app de qualquer rede, com o PC desligado, instale uma build Android independente e publique a API e o PostgreSQL na nuvem. O arquivo `render.yaml` prepara a API gratuita no Render e executa as migrations no Supabase informado em `DATABASE_URL`; `eas.json` define um APK de distribuição interna. O celular precisa de acesso à internet e os serviços de nuvem precisam continuar ativos.
+
+1. Crie um projeto gratuito no Supabase e escolha a região South America (São Paulo). Copie a connection string PostgreSQL e guarde-a em segurança.
+2. Envie as alterações do projeto ao GitHub e crie um Blueprint na Render usando o `render.yaml` da raiz. Configure `DATABASE_URL` com a connection string do Supabase; a configuração executa as migrations durante o build e a API ficará na região de Ohio. O endereço HTTPS aparecerá no painel da Render.
+3. O projeto Expo já deve estar vinculado; caso precise repetir o vínculo:
+   ```powershell
+   npx eas-cli login
+   npx eas-cli project:init --account p3dr0213
+   ```
+4. Configure o endereço público da API no ambiente `preview` do EAS, substituindo pelo endereço HTTPS exibido na Render:
+   ```powershell
+   npx eas-cli env:set --name EXPO_PUBLIC_API_URL --value https://URL-DA-API --environment preview --visibility plaintext
+   ```
+5. Gere o APK:
+   ```powershell
+   npx eas-cli build --platform android --profile preview
+   ```
+6. Abra o link do build no Android e instale o APK. Depois disso, o app não depende do cabo nem do Metro no PC.
+
+Limitações do plano gratuito: a API no Render pode dormir após 15 minutos sem tráfego e levar cerca de um minuto para voltar; o Supabase Free permite 500 MB e pode pausar projetos com pouca atividade por uma semana, sem backups incluídos. Exporte os registros regularmente. Os registros de humor e diário ficam no Supabase escolhido; a API processa os pedidos no Render em Ohio.
+
 ## Comandos disponíveis
 
 | Comando | Finalidade |

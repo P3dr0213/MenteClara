@@ -2,9 +2,13 @@
   "name": "mente-clara-backend",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
+    "migrate": "node migrate.cjs",
     "test": "node --test tests/api.test.cjs"
   },
   "dependencies": {

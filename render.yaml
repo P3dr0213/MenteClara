@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: mente-clara-api
+    runtime: node
+    plan: free
+    region: ohio
+    buildCommand: npm --prefix backend ci && npm --prefix backend run migrate
+    startCommand: node backend/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_ENV
+        value: production

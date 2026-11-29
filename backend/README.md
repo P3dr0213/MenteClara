@@ -54,3 +54,5 @@ Dados existentes de usuarios sao preservados.
 O app usa `expo-secure-store` para a sessão e `expo-camera` para leitura de QR. Use uma build de desenvolvimento instalada no aparelho para validar os módulos nativos. O botão ChatGPT da tela de emergência abre um site externo; não envia os dados do app para o ChatGPT.
 
 Esta configuracao e para desenvolvimento local. Para publicar a API, configure HTTPS e os segredos do ambiente de hospedagem.
+
+Para o deploy da raiz via Render Blueprint gratuito, `npm ci` instala as dependências do backend e `npm run migrate` aplica, de forma idempotente, os arquivos de `database/migrations` ao banco Supabase indicado por `DATABASE_URL`, durante o build. Configure `DATABASE_URL` no painel da Render antes de publicar. O serviço recebe `JWT_SECRET` gerado pela Render e escuta no endereço e porta fornecidos pelo ambiente. Como o plano gratuito não oferece comando pre-deploy, as migrations são executadas no build.
