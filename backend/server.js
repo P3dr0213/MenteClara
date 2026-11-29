@@ -2,8 +2,9 @@ const path = require('node:path');
 require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 const { Pool } = require('pg');
 const { createApp } = require('./app');
+const { createPgConnectionConfig } = require('./pg-connection-config.cjs');
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  ...createPgConnectionConfig(process.env.DATABASE_URL),
   connectionTimeoutMillis: 5000,
 });
 const app = createApp({ pool, jwtSecret: process.env.JWT_SECRET });

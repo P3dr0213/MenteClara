@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 const { Client } = require('pg');
+const { createPgConnectionConfig } = require('./pg-connection-config.cjs');
 
 async function main() {
   const connectionString =
@@ -13,7 +14,7 @@ async function main() {
   }
 
   const migrationsDir = path.resolve(__dirname, '..', 'database', 'migrations');
-  const client = new Client({ connectionString });
+  const client = new Client(createPgConnectionConfig(connectionString));
   await client.connect();
 
   try {
