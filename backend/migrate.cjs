@@ -25,11 +25,11 @@ async function main() {
           WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mente_clara_app')
             THEN format(
               'ALTER ROLE mente_clara_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L',
-              $1
+              $1::text
             )
           ELSE format(
             'CREATE ROLE mente_clara_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L',
-            $1
+              $1::text
           )
         END AS statement`,
         [appDbPassword],
