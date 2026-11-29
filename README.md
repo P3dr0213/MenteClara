@@ -148,7 +148,7 @@ O Metro abre a build de desenvolvimento no aparelho escolhido. A porta `8081` po
 Para usar o app de qualquer rede, com o PC desligado, instale uma build Android independente e publique a API e o PostgreSQL na nuvem. O arquivo `render.yaml` prepara a API gratuita no Render e executa as migrations no Supabase informado em `DATABASE_URL`; `eas.json` define um APK de distribuição interna. O celular precisa de acesso à internet e os serviços de nuvem precisam continuar ativos.
 
 1. Crie um projeto gratuito no Supabase e escolha a região South America (São Paulo). Copie a connection string PostgreSQL e guarde-a em segurança.
-2. Envie as alterações do projeto ao GitHub e crie um Blueprint na Render usando o `render.yaml` da raiz. Configure `DATABASE_URL` com a connection string do Supabase; a configuração executa as migrations durante o build e a API ficará na região de Ohio. O endereço HTTPS aparecerá no painel da Render.
+2. Envie as alterações do projeto ao GitHub e crie um Blueprint na Render usando o `render.yaml` da raiz. Configure `DATABASE_URL` com a URI administrativa do Session pooler do Supabase; a Render gera `APP_DB_PASSWORD` e a migration cria uma role limitada para a API. A configuração executa as migrations durante o build e a API ficará na região de Ohio. O endereço HTTPS aparecerá no painel da Render.
 3. O projeto Expo já deve estar vinculado; caso precise repetir o vínculo:
    ```powershell
    npx eas-cli login

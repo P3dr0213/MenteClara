@@ -18,6 +18,36 @@ async function main() {
   await client.connect();
 
   try {
+    const appDbPassword = process.env.APP_DB_PASSWORD;
+    if (appDbPassword) {
+      const { rows } = await client.query(
+        `SELECT CASE
+          WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mente_clara_app')
+            THEN format(
+              'ALTER ROLE mente_clara_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L',
+              $1
+            )
+          ELSE format(
+            'CREATE ROLE mente_clara_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L',
+            $1
+          )
+        END AS statement`,
+        [appDbPassword],
+      );
+      await client.query(rows[0].statement);
+
+      const databaseName = decodeURIComponent(
+        new URL(connectionString).pathname.slice(1),
+      );
+      const databaseIdentifier = `"${databaseName.replace(/"/g, '""')}"`;
+      await client.query(
+        `GRANT CONNECT ON DATABASE ${databaseIdentifier} TO mente_clara_app`,
+      );
+      await client.query(
+        'GRANT USAGE ON SCHEMA public TO mente_clara_app',
+      );
+    }
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS public.schema_migrations (
         versao text PRIMARY KEY,
