@@ -8,6 +8,8 @@ services:
     startCommand: node backend/server.js
     healthCheckPath: /health
     envVars:
+      - key: MIGRATION_DATABASE_URL
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: APP_DB_PASSWORD

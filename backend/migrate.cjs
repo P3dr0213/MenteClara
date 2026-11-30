@@ -5,8 +5,13 @@ const { Client } = require('pg');
 const { createPgConnectionConfig } = require('./pg-connection-config.cjs');
 
 async function main() {
-  const connectionString =
-    process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL;
+  const migrationDatabaseUrl = process.env.MIGRATION_DATABASE_URL;
+  if (process.env.NODE_ENV === 'production' && !migrationDatabaseUrl) {
+    throw new Error(
+      'Configure MIGRATION_DATABASE_URL com a URI administrativa do Supabase; DATABASE_URL é reservada para a API.',
+    );
+  }
+  const connectionString = migrationDatabaseUrl || process.env.DATABASE_URL;
   if (!connectionString) {
     throw new Error(
       'Configure MIGRATION_DATABASE_URL ou DATABASE_URL antes de aplicar as migrations.',
