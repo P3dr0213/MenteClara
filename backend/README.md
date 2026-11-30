@@ -4,11 +4,18 @@ Na raiz do projeto, execute `npm install`, `npm run db:setup` e `npm run db:star
 
 Para testar em uma rede Wi-Fi, inicie a API com `npm run api:lan` e o Metro com `npm start`; celular e computador devem estar na mesma rede local. Para USB, inicie a API com `npm run api:start`, encaminhe a porta 3001 com `adb -s SERIAL reverse tcp:3001 tcp:3001` e inicie o Metro em localhost. O app usa `EXPO_PUBLIC_API_URL=http://127.0.0.1:3001`. Com mais de um Android conectado, informe o serial desejado nos comandos ADB e Expo.
 
+## Chatbot Gemini
+
+O endpoint autenticado `POST /api/chat` recebe até 10 mensagens recentes, cada uma com `role` (`user` ou `assistant`) e `text` de até 1.200 caracteres. Configure `GEMINI_API_KEY` em `backend/.env`; a chave pode ser criada no [Google AI Studio](https://aistudio.google.com/apikey). `GEMINI_MODEL` é opcional e usa `gemini-3.5-flash-lite` por padrão. A chave permanece no servidor e não deve ser incluída no app. Se não houver chave configurada, o endpoint responde com HTTP 503.
+
+As mensagens são enviadas ao Google para gerar respostas. No nível gratuito, o Google informa que pode usar conteúdo enviado para melhorar os produtos; evite enviar dados pessoais ou informações sensíveis. O chat não guarda o histórico no backend. Ele não substitui atendimento profissional ou serviços de emergência. Mensagens que indicam risco de autoagressão recebem orientação fixa para buscar ajuda imediata, SAMU 192 e CVV 188.
+
 ## Fluxos
 
 - POST /api/auth/register: name, email, password; retorna user e token.
 - POST /api/auth/login: email, password; retorna user e token.
 - GET /api/auth/me e GET /api/user/profile: usuario autenticado.
+- POST /api/chat: envia mensagens recentes ao Gemini e retorna uma resposta de apoio.
 - PUT /api/user/profile: name e email; atualiza somente o usuario autenticado.
 - GET /api/friends/code: retorna o código aleatório de amizade da conta autenticada.
 - GET /api/friends: lista amizades da conta autenticada, sem expor e-mail ou dados emocionais.
@@ -51,7 +58,7 @@ Dados existentes de usuarios sao preservados.
 - npm run lint
 - npm run android:usb
 
-O app usa `expo-secure-store` para a sessão e `expo-camera` para leitura de QR. Use uma build de desenvolvimento instalada no aparelho para validar os módulos nativos. O botão ChatGPT da tela de emergência abre um site externo; não envia os dados do app para o ChatGPT.
+O app usa `expo-secure-store` para a sessão e `expo-camera` para leitura de QR. Use uma build de desenvolvimento instalada no aparelho para validar os módulos nativos.
 
 Esta configuracao e para desenvolvimento local. Para publicar a API, configure HTTPS e os segredos do ambiente de hospedagem.
 

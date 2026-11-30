@@ -3,10 +3,12 @@ import { Alert, Pressable, ScrollView, Text, TextInput, View, ActivityIndicator,
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { toQR } from 'toqr';
 import { api, Friend } from './api';
+import { customizationColors } from './customizations';
+import type { CustomThemeId } from './customizations';
 
-type Props = { token: string; darkMode: boolean; onBack: () => void };
+type Props = { token: string; darkMode: boolean; selectedColorTheme?: CustomThemeId; onBack: () => void };
 
-export default function FriendsScreen({ token, darkMode, onBack }: Props) {
+export default function FriendsScreen({ token, darkMode, selectedColorTheme = 'classic', onBack }: Props) {
   const [code, setCode] = useState('');
   const [friends, setFriends] = useState<Friend[]>([]);
   const [friendCode, setFriendCode] = useState('');
@@ -15,9 +17,10 @@ export default function FriendsScreen({ token, darkMode, onBack }: Props) {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [error, setError] = useState('');
+  const customAccent = customizationColors(selectedColorTheme, darkMode);
   const palette = darkMode
-    ? { background: '#111A18', surface: '#1C2925', text: '#F0F5F2', muted: '#AFC0B9', border: '#344840', accent: '#75C7A8', accentSoft: '#23443A', danger: '#E5A09A' }
-    : { background: '#F5F7F4', surface: '#FFFFFF', text: '#24332F', muted: '#65746F', border: '#E0E8E2', accent: '#2F7563', accentSoft: '#E2F0E9', danger: '#B65A51' };
+    ? { background: '#111A18', surface: '#1C2925', text: '#F0F5F2', muted: '#AFC0B9', border: '#344840', accent: customAccent.accent, accentSoft: customAccent.soft, danger: '#E5A09A' }
+    : { background: '#F5F7F4', surface: '#FFFFFF', text: '#24332F', muted: '#65746F', border: '#E0E8E2', accent: customAccent.accent, accentSoft: customAccent.soft, danger: '#B65A51' };
 
   const refresh = useCallback(async () => {
     setLoading(true);

@@ -5,8 +5,10 @@ import * as Sharing from 'expo-sharing';
 import { api, DataBackup } from './api';
 import { getPending, syncPending } from './offlineQueue';
 import { loadWellbeing, mergeWellbeingStates, parseWellbeingState, saveWellbeing, syncWellbeing, WellbeingState } from './wellbeing';
+import { customizationColors } from './customizations';
+import type { CustomThemeId } from './customizations';
 
-type Props = { userId: string; token: string; darkMode: boolean; onSaveReflection: (text: string) => Promise<void> };
+type Props = { userId: string; token: string; darkMode: boolean; selectedColorTheme?: CustomThemeId; onSaveReflection: (text: string) => Promise<void> };
 type Report = { total: number; average: string; moods: Record<string, number> };
 
 function reportFromBackup(backup: DataBackup): Report {
@@ -18,7 +20,7 @@ function reportFromBackup(backup: DataBackup): Report {
   return { total: backup.registrosHumor.length, average, moods: counts };
 }
 
-export default function SprintThreeScreen({ userId, token, darkMode, onSaveReflection }: Props) {
+export default function SprintThreeScreen({ userId, token, darkMode, selectedColorTheme = 'classic', onSaveReflection }: Props) {
   const [pendingCount, setPendingCount] = useState(0);
   const [situation, setSituation] = useState('');
   const [thought, setThought] = useState('');
@@ -30,9 +32,11 @@ export default function SprintThreeScreen({ userId, token, darkMode, onSaveRefle
   const [backupText, setBackupText] = useState('');
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reflectionOpen, setReflectionOpen] = useState(false);
+  const customAccent = customizationColors(selectedColorTheme, darkMode);
   const theme = darkMode
-    ? { background: '#111A18', surface: '#1C2925', text: '#F1F5F2', muted: '#B5C4BD', border: '#34473F', accent: '#75C7A8', soft: '#25443A' }
-    : { background: '#F5F7F4', surface: '#ffffff', text: '#24332F', muted: '#65746F', border: '#E0E8E2', accent: '#2F7563', soft: '#E2F0E9' };
+    ? { background: '#111A18', surface: '#1C2925', text: '#F1F5F2', muted: '#B5C4BD', border: '#34473F', accent: customAccent.accent, soft: customAccent.soft }
+    : { background: '#F5F7F4', surface: '#ffffff', text: '#24332F', muted: '#65746F', border: '#E0E8E2', accent: customAccent.accent, soft: customAccent.soft };
 
   useEffect(() => {
     getPending(userId).then(records => setPendingCount(records.length)).catch(() => setPendingCount(0));
@@ -144,7 +148,21 @@ export default function SprintThreeScreen({ userId, token, darkMode, onSaveRefle
   }
 
   return <ScrollView style={[styles.screen, { backgroundColor: theme.background }]} contentContainerStyle={styles.content}>
-    <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>Dados e progresso</Text>
+    <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>{reflectionOpen ? 'Exercício de reflexão' : 'Dados e progresso'}</Text>
+    {reflectionOpen ? <>
+      {card('Uma etapa por vez', 'Este exercício de reflexão inspirado em técnicas de TCC é educativo e não substitui terapia. Você pode pausar ou deixar qualquer etapa para depois.')}
+      {input('1. Situação: o que aconteceu?', situation, setSituation, true)}
+      {input('2. Pensamento automático: o que passou pela sua mente?', thought, setThought, true)}
+      {input('3. Emoção e intensidade percebida', emotion, setEmotion, true)}
+      {input('4. O que apoia esse pensamento?', evidenceFor, setEvidenceFor, true)}
+      {input('5. O que oferece outra perspectiva?', evidenceAgainst, setEvidenceAgainst, true)}
+      {input('6. Qual pensamento mais equilibrado considera os dois lados?', balancedThought, setBalancedThought, true)}
+      {input('7. Qual próximo passo cuidadoso você pode escolher?', action, setAction, true)}
+      {button('Salvar reflexão no diário', saveReflection)}
+      {button('Voltar a dados e progresso', () => setReflectionOpen(false), true)}
+    </> : <>
+    {card('Exercício de reflexão', 'Organize seus pensamentos em um espaço separado, com perguntas guiadas e a opção de salvar no diário.')}
+    {button('Abrir exercício de reflexão', () => setReflectionOpen(true))}
     {card('Uso offline', pendingCount ? `${pendingCount} registro(s) aguardando conexão. Eles estão guardados com segurança neste aparelho.` : 'Se a conexão cair ao registrar humor ou diário, a entrada fica guardada neste aparelho até sincronizar.')}
     {button(busy ? 'Aguarde…' : `Sincronizar agora${pendingCount ? ` · ${pendingCount}` : ''}`, synchronize)}
     {card('Exportar e fazer backup', 'Gere um arquivo JSON com registros de humor, diário, práticas, metas e registros offline pendentes.')}
@@ -160,22 +178,13 @@ export default function SprintThreeScreen({ userId, token, darkMode, onSaveRefle
       {card('Resumo geral', `${report.total} registros · intensidade média ${report.average} de 5`)}
       {Object.keys(report.moods).length ? Object.entries(report.moods).map(([mood, count]) => card(mood, `${count} registro(s)`)) : card('Sem dados', 'Registre seu humor para começar a acompanhar sua evolução.')}
     </> : null}
-    <Text accessibilityRole="header" style={[styles.sectionTitle, { color: theme.text }]}>Exercício de reflexão</Text>
-    {card('Uma etapa por vez', 'Este exercício de reflexão inspirado em técnicas de TCC é educativo e não substitui terapia. Você pode pausar ou deixar qualquer etapa para depois.')}
-    {input('1. Situação: o que aconteceu?', situation, setSituation, true)}
-    {input('2. Pensamento automático: o que passou pela sua mente?', thought, setThought, true)}
-    {input('3. Emoção e intensidade percebida', emotion, setEmotion, true)}
-    {input('4. O que apoia esse pensamento?', evidenceFor, setEvidenceFor, true)}
-    {input('5. O que oferece outra perspectiva?', evidenceAgainst, setEvidenceAgainst, true)}
-    {input('6. Qual pensamento mais equilibrado considera os dois lados?', balancedThought, setBalancedThought, true)}
-    {input('7. Qual próximo passo cuidadoso você pode escolher?', action, setAction, true)}
-    {button('Salvar reflexão no diário', saveReflection)}
+    </>}
   </ScrollView>;
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 }, content: { padding: 20, paddingBottom: 36 },
-  title: { fontSize: 27, fontWeight: '800', marginBottom: 14 }, sectionTitle: { fontSize: 21, fontWeight: '800', marginTop: 18, marginBottom: 10 },
+  title: { fontSize: 27, fontWeight: '800', marginBottom: 14 },
   card: { borderWidth: 1, borderRadius: 16, padding: 16, marginBottom: 12 }, cardTitle: { fontSize: 17, fontWeight: '700', marginBottom: 7 }, body: { fontSize: 15, lineHeight: 22 },
   button: { minHeight: 52, borderWidth: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 17, paddingVertical: 12, marginBottom: 12, elevation: 1 },
   buttonDisabled: { opacity: 0.55 }, buttonPressed: { opacity: 0.86, transform: [{ scale: 0.985 }] }, buttonText: { fontSize: 15, fontWeight: '700', letterSpacing: 0.15 },

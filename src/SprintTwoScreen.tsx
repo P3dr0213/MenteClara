@@ -20,6 +20,8 @@ import {
 } from './wellbeing';
 import { api, ApiError, Mood } from './api';
 import { recommendActivity, summarizeMoodNotes } from './sentiment';
+import { customizationColors, customizationCosts, iconRewards, themeRewards } from './customizations';
+import type { CustomIconId, CustomThemeId } from './customizations';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -54,6 +56,8 @@ type Props = {
   userId: string;
   token: string;
   darkMode: boolean;
+  selectedColorTheme: CustomThemeId;
+  onCustomizationChange: (theme: CustomThemeId, icon: CustomIconId) => void;
   onThemeChange: () => void;
   onBreathing: () => void;
 };
@@ -76,8 +80,16 @@ const practices = [
   { id: 'aterramento', title: 'Aterramento 5–4–3–2–1', detail: 'Perceba 5 coisas que vê, 4 que sente pelo toque, 3 que ouve, 2 cheiros e 1 sabor.' },
   { id: 'pausa-corporal', title: 'Pausa corporal', detail: 'Observe os pés, pernas, ombros e rosto, soltando a tensão apenas se for confortável.' },
 ];
+const dailyChallengeCatalog = [...activities, ...practices.filter(item => !item.action)];
+const DAILY_CHALLENGE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange, onBreathing }: Props) {
+function challengesForCycle(startedAt: string) {
+  const timestamp = Date.parse(startedAt) || Date.now();
+  const offset = Math.floor(timestamp / DAILY_CHALLENGE_INTERVAL_MS) % dailyChallengeCatalog.length;
+  return Array.from({ length: 3 }, (_, index) => dailyChallengeCatalog[(offset + index) % dailyChallengeCatalog.length]);
+}
+
+export default function SprintTwoScreen({ userId, token, darkMode, selectedColorTheme, onCustomizationChange, onThemeChange, onBreathing }: Props) {
   const [data, setData] = useState<WellbeingState | null>(null);
   const [goalTitle, setGoalTitle] = useState('');
   const [goalTarget, setGoalTarget] = useState('7');
@@ -89,15 +101,17 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
   const [insightsUnavailable, setInsightsUnavailable] = useState(false);
   const [insightsReload, setInsightsReload] = useState(0);
   const [tab, setTab] = useState<'rotina' | 'conteudos' | 'praticas' | 'metas' | 'conquistas'>('rotina');
+  const customAccent = customizationColors(selectedColorTheme, darkMode);
   const theme = darkMode
-    ? { background: '#111A18', surface: '#1C2925', text: '#F1F5F2', muted: '#B5C4BD', border: '#34473F', accent: '#75C7A8', soft: '#25443A' }
-    : { background: '#F5F7F4', surface: '#ffffff', text: '#24332F', muted: '#65746F', border: '#E0E8E2', accent: '#2F7563', soft: '#E2F0E9' };
+    ? { background: '#111A18', surface: '#1C2925', text: '#F1F5F2', muted: '#B5C4BD', border: '#34473F', accent: customAccent.accent, soft: customAccent.soft }
+    : { background: '#F5F7F4', surface: '#ffffff', text: '#24332F', muted: '#65746F', border: '#E0E8E2', accent: customAccent.accent, soft: customAccent.soft };
 
   useEffect(() => {
     let active = true;
     reconcileWellbeing(userId, token).catch(() => loadWellbeing(userId)).then(async value => {
       if (active) {
         setData(value);
+        onCustomizationChange(value.selectedColorTheme || 'classic', value.selectedAppIcon || 'leaf');
         setReminderTime(value.reminderTime);
         if (value.reminderEnabled) {
           const permission = await Notifications.getPermissionsAsync();
@@ -110,7 +124,7 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
       }
     }).catch(() => Alert.alert('Erro', 'Não foi possível carregar suas preferências.'));
     return () => { active = false; };
-  }, [userId, token]);
+  }, [userId, token, onCustomizationChange]);
 
   useEffect(() => {
     let active = true;
@@ -129,8 +143,8 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
     return () => { active = false; };
   }, [token, userId, insightsReload]);
 
-  async function update(change: (current: WellbeingState) => WellbeingState) {
-    if (!data) return;
+  async function update(change: (current: WellbeingState) => WellbeingState): Promise<boolean> {
+    if (!data) return false;
     const next = { ...change(data), updatedAt: new Date().toISOString() };
     setData(next);
     try {
@@ -138,21 +152,45 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
       const saved = await api.saveWellbeing(token, wellbeingPayload(next));
       await saveWellbeing(userId, saved.state);
       setData(saved.state);
+      return true;
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 0)) {
         setData(data);
         Alert.alert('Erro', error instanceof Error ? error.message : 'Não foi possível sincronizar suas alterações.');
-        return;
+        return false;
       }
       try {
         await saveWellbeing(userId, next);
         Alert.alert('Salvo neste aparelho', 'A alteração será sincronizada quando a conexão retornar.');
+        return true;
       } catch (storageError) {
         setData(data);
         Alert.alert('Erro', storageError instanceof Error ? storageError.message : 'Não foi possível salvar com segurança.');
+        return false;
       }
     }
   }
+
+  useEffect(() => {
+    if (!data) return;
+    const rotateChallenges = () => {
+      const startedAt = Date.parse(data.dailyCycleStartedAt || '') || 0;
+      if (startedAt && Date.now() - startedAt < DAILY_CHALLENGE_INTERVAL_MS) return;
+      const nextCycleStartedAt = new Date().toISOString();
+      update(current => {
+        const currentStart = Date.parse(current.dailyCycleStartedAt || '') || 0;
+        if (currentStart && Date.now() - currentStart < DAILY_CHALLENGE_INTERVAL_MS) return current;
+        return {
+          ...current,
+          dailyCycleStartedAt: nextCycleStartedAt,
+          dailyCompletedChallengeIds: [],
+        };
+      });
+    };
+    rotateChallenges();
+    const timer = setInterval(rotateChallenges, 60_000);
+    return () => clearInterval(timer);
+  }, [data, userId, token]);
 
   async function configureReminder(enabled: boolean) {
     if (!data) return;
@@ -204,6 +242,47 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
     update(current => ({ ...current, completedActivities: [...current.completedActivities, id], points: earned, earnedBadges: badges }));
   }
 
+  function completeDailyChallenge(id: string) {
+    update(current => {
+      const completed = current.dailyCompletedChallengeIds || [];
+      if (completed.includes(id)) return current;
+      return { ...current, dailyCompletedChallengeIds: [...completed, id] };
+    });
+  }
+
+  async function unlockCustomization(rewardId: string) {
+    if (!data || !Object.hasOwn(customizationCosts, rewardId)) return;
+    const owned = data.purchasedCustomizations || [];
+    if (owned.includes(rewardId)) return;
+    const cost = customizationCosts[rewardId];
+    const balance = Math.max(0, data.points);
+    if (balance < cost) {
+      Alert.alert('Pontos insuficientes', `Faltam ${cost - balance} pontos para desbloquear esta personalização.`);
+      return;
+    }
+    const nextTheme = rewardId.startsWith('theme-') ? rewardId.slice('theme-'.length) as CustomThemeId : data.selectedColorTheme || 'classic';
+    const nextIcon = rewardId.startsWith('icon-') ? rewardId.slice('icon-'.length) as CustomIconId : data.selectedAppIcon || 'leaf';
+    const saved = await update(current => ({
+      ...current,
+      points: Math.max(0, current.points - cost),
+      purchasedCustomizations: [...(current.purchasedCustomizations || []), rewardId],
+      selectedColorTheme: nextTheme,
+      selectedAppIcon: nextIcon,
+    }));
+    if (saved) onCustomizationChange(nextTheme, nextIcon);
+  }
+
+  async function selectCustomization(kind: 'theme' | 'icon', id: string) {
+    if (!data) return;
+    const owned = data.purchasedCustomizations || [];
+    if (kind === 'theme' && id !== 'classic' && !owned.includes(`theme-${id}`)) return;
+    if (kind === 'icon' && id !== 'leaf' && !owned.includes(`icon-${id}`)) return;
+    const nextTheme = kind === 'theme' ? id as CustomThemeId : data.selectedColorTheme || 'classic';
+    const nextIcon = kind === 'icon' ? id as CustomIconId : data.selectedAppIcon || 'leaf';
+    const saved = await update(current => ({ ...current, selectedColorTheme: nextTheme, selectedAppIcon: nextIcon }));
+    if (saved) onCustomizationChange(nextTheme, nextIcon);
+  }
+
   function addGoal() {
     const title = goalTitle.trim();
     const target = Number(goalTarget);
@@ -224,8 +303,8 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
     update(current => ({ ...current, goals: current.goals.map(item => item.id === goal.id ? { ...item, progress: Math.min(item.target, item.progress + 1) } : item) }));
   }
 
-  const actionButton = (label: string, onPress: () => void, secondary = false) => (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.button, { backgroundColor: secondary ? theme.soft : theme.accent, borderColor: secondary ? theme.border : theme.accent }, pressed && styles.buttonPressed]}>
+  const actionButton = (label: string, onPress: () => void, secondary = false, disabled = false) => (
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, { backgroundColor: secondary ? theme.soft : theme.accent, borderColor: secondary ? theme.border : theme.accent }, !secondary && styles.primaryButton, disabled && styles.buttonDisabled, pressed && !disabled && styles.buttonPressed]}>
       <Text style={[styles.buttonText, { color: secondary ? theme.accent : '#ffffff' }]}>{label}</Text>
     </Pressable>
   );
@@ -239,8 +318,45 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
       {trailing}
     </View>
   );
+  const ownedCustomizations = data.purchasedCustomizations || [];
+  const availablePoints = Math.max(0, data.points);
+  const activeTheme = data.selectedColorTheme || 'classic';
+  const activeIcon = data.selectedAppIcon || 'leaf';
+  const customizationOption = (
+    id: string,
+    title: string,
+    description: string,
+    cost: number,
+    preview: { color?: string; emoji?: string },
+    owned: boolean,
+    selected: boolean,
+    onPress: () => void,
+  ) => {
+    const canAfford = availablePoints >= cost;
+    const label = owned
+      ? selected ? 'Selecionado ✓' : 'Usar'
+      : canAfford ? `Desbloquear · ${cost} pontos` : `Faltam ${cost - availablePoints} pontos`;
+    return (
+      <View key={id} style={[styles.customizationOption, { backgroundColor: theme.background, borderColor: theme.border }]}>
+        <View style={styles.customizationOptionHeader}>
+          <View style={[styles.customizationPreview, { backgroundColor: preview.color || theme.soft }]}>
+            {preview.emoji ? <Text style={styles.customizationEmoji}>{preview.emoji}</Text> : null}
+          </View>
+          <View style={styles.customizationDescription}>
+            <Text style={[styles.cardTitle, { color: theme.text, marginBottom: 3 }]}>{title}</Text>
+            <Text style={[styles.body, { color: theme.muted }]}>{description}</Text>
+          </View>
+        </View>
+        {actionButton(label, onPress, true, selected || (!owned && !canAfford))}
+      </View>
+    );
+  };
   const sentimentSummary = summarizeMoodNotes(recentMoods);
   const recommendation = recommendActivity(recentMoods, sentimentSummary);
+  const cycleStartedAt = data.dailyCycleStartedAt || new Date().toISOString();
+  const todayChallenges = challengesForCycle(cycleStartedAt);
+  const dailyCompleted = new Set(data.dailyCompletedChallengeIds || []);
+  const completedDailyCount = todayChallenges.filter(item => dailyCompleted.has(item.id)).length;
   const recommendationContext = insightsUnavailable
     ? 'As sugestões baseadas nos seus registros estão indisponíveis. Tente novamente quando a conexão voltar.'
     : recentMoods.length
@@ -263,14 +379,14 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs} accessibilityLabel="Seções de bem-estar">
         {([
           ['rotina', 'Rotina'], ['conteudos', 'Conteúdos'], ['praticas', 'Práticas'], ['metas', 'Metas'], ['conquistas', 'Conquistas'],
-        ] as const).map(([key, label]) => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }} onPress={() => { setTab(key); setSelectedArticle(null); }} style={[styles.tab, { borderColor: theme.border, backgroundColor: tab === key ? theme.soft : theme.surface }]}><Text style={{ color: tab === key ? theme.accent : theme.text }}>{label}</Text></Pressable>)}
+        ] as const).map(([key, label]) => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }} onPress={() => { setTab(key); setSelectedArticle(null); }} style={({ pressed }) => [styles.tab, { borderColor: tab === key ? theme.accent : theme.border, backgroundColor: tab === key ? theme.soft : theme.surface }, pressed && styles.buttonPressed]}><Text style={[styles.tabText, { color: tab === key ? theme.accent : theme.text }]}>{label}</Text></Pressable>)}
       </ScrollView>
 
       {tab === 'rotina' && <>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.text }]}>Sugestão para você</Text>
           {insightsLoading ? <ActivityIndicator accessibilityLabel="Analisando registros recentes" color={theme.accent} /> : insightsUnavailable ? <Text style={[styles.body, { color: theme.muted }]}>{recommendationContext}</Text> : <>
-            <Text style={[styles.cardTitle, { color: theme.accent }]}>{recommendation.title}</Text>
+            <Text style={[styles.recommendationTitle, { color: theme.accent }]}>{recommendation.title}</Text>
             <Text style={[styles.body, { color: theme.muted }]}>{recommendation.explanation}</Text>
             {actionButton(recommendation.activity === 'respiracao' ? 'Iniciar respiração guiada' : 'Ver práticas', () => {
               if (recommendation.activity === 'respiracao') onBreathing();
@@ -297,17 +413,23 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
           <Text style={[styles.body, { color: theme.muted }]}>Controles com rótulos para leitor de tela. O tamanho do texto também pode ser ampliado nas configurações do aparelho.</Text>
           {actionButton(darkMode ? 'Ativar tema claro' : 'Ativar tema escuro', onThemeChange, true)}
         </View>
-        {card('Pontos de cuidado', `Você acumulou ${data.points} pontos ao concluir práticas. Cada prática vale 10 pontos.`)}
+        {card('Pontos de cuidado', `Saldo: ${availablePoints} pontos para desbloquear temas e ícones. Cada prática diferente vale 10 pontos.`)}
       </>}
 
-      {tab === 'conteudos' && (selectedArticle === null ? articles.map((item, index) => <Pressable key={item.title} accessibilityRole="button" onPress={() => setSelectedArticle(index)}>{card(item.title, item.text + '  Ler conteúdo →')}</Pressable>) : <>
+      {tab === 'conteudos' && (selectedArticle === null ? articles.map((item, index) => <Pressable key={item.title} accessibilityRole="button" onPress={() => setSelectedArticle(index)} style={({ pressed }) => pressed && styles.cardPressed}>{card(item.title, item.text + '  Ler conteúdo →')}</Pressable>) : <>
         {card(articles[selectedArticle].title, articles[selectedArticle].text)}
         {actionButton('Voltar aos conteúdos', () => setSelectedArticle(null), true)}
       </>)}
 
       {tab === 'praticas' && <>
-        {activities.map(item => <View key={item.id}>{card(item.title, item.detail, actionButton(data.completedActivities.includes(item.id) ? 'Concluída ✓' : 'Marcar como concluída · +10 pontos', () => completeActivity(item.id), true))}</View>)}
-        {practices.map(item => <View key={item.id}>{card(item.title, item.detail, actionButton(item.action ? 'Iniciar respiração guiada' : 'Concluir prática · +10 pontos', () => item.action ? onBreathing() : completeActivity(item.id), true))}</View>)}
+        {activities.map(item => {
+          const completed = data.completedActivities.includes(item.id);
+          return <View key={item.id}>{card(item.title, item.detail, actionButton(completed ? 'Concluída ✓' : 'Marcar como concluída · +10 pontos', () => completeActivity(item.id), true, completed))}</View>;
+        })}
+        {practices.map(item => {
+          const completed = !item.action && data.completedActivities.includes(item.id);
+          return <View key={item.id}>{card(item.title, item.detail, actionButton(item.action ? 'Iniciar respiração guiada' : completed ? 'Concluída ✓' : 'Concluir prática · +10 pontos', () => item.action ? onBreathing() : completeActivity(item.id), true, completed))}</View>;
+        })}
       </>}
 
       {tab === 'metas' && <>
@@ -321,10 +443,47 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
       </>}
 
       {tab === 'conquistas' && <>
-        {card('Seu progresso', `${data.points} pontos · ${data.completedActivities.length} práticas concluídas`)}
+        {card('Seu progresso', `${availablePoints} pontos disponíveis · ${data.completedActivities.length} práticas concluídas`)}
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.text }]}>Loja de personalizações</Text>
+          <Text style={[styles.body, { color: theme.muted, marginBottom: 12 }]}>
+            Saldo: {availablePoints} pontos. Desbloqueie temas e ícones; depois, escolha os que quer usar. O ícone aparece ao lado do nome do app na tela inicial.
+          </Text>
+          <Text style={[styles.storeSectionTitle, { color: theme.accent }]}>Temas</Text>
+          {customizationOption('theme-classic', 'Clássico', 'Verde original do Mente Clara · gratuito', 0, { color: theme.soft }, true, activeTheme === 'classic', () => void selectCustomization('theme', 'classic'))}
+          {themeRewards.map(item => {
+            const owned = ownedCustomizations.includes(item.rewardId);
+            return customizationOption(item.rewardId, item.title, item.description, item.cost, { color: item.preview }, owned, activeTheme === item.id, () => void (owned ? selectCustomization('theme', item.id) : unlockCustomization(item.rewardId)));
+          })}
+          <Text style={[styles.storeSectionTitle, { color: theme.accent }]}>Ícones</Text>
+          {customizationOption('icon-leaf', 'Folha', 'Ícone original · gratuito', 0, { emoji: '🌿' }, true, activeIcon === 'leaf', () => void selectCustomization('icon', 'leaf'))}
+          {iconRewards.map(item => {
+            const owned = ownedCustomizations.includes(item.rewardId);
+            return customizationOption(item.rewardId, item.title, 'Ícone para personalizar a tela inicial.', item.cost, { emoji: item.emoji }, owned, activeIcon === item.id, () => void (owned ? selectCustomization('icon', item.id) : unlockCustomization(item.rewardId)));
+          })}
+        </View>
         {card('Primeiros passos', data.completedActivities.length ? 'Conquista desbloqueada: você concluiu sua primeira prática.' : 'Conclua uma prática para desbloquear sua primeira conquista.')}
+        {card('Explorador', data.completedActivities.length >= 3 ? 'Conquista desbloqueada: você experimentou três práticas diferentes.' : `Experimente três práticas diferentes para desbloquear esta conquista (${data.completedActivities.length}/3).`)}
+        {card('Cuidado completo', data.completedActivities.length >= 5 ? 'Conquista desbloqueada: você experimentou todas as práticas disponíveis.' : `Experimente todas as cinco práticas para desbloquear esta conquista (${data.completedActivities.length}/5).`)}
         {card('Constância', data.earnedBadges.includes('constancia') ? 'Conquista desbloqueada: você acumulou 50 pontos.' : 'Acumule 50 pontos em práticas para desbloquear esta conquista.')}
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.text }]}>Conquistas diárias</Text>
+          <Text style={[styles.body, { color: theme.muted, marginBottom: 4 }]}>
+            Complete os três desafios para conquistar o selo do dia. Uma nova seleção aparece a cada 24 horas. Progresso de hoje: {completedDailyCount}/3.
+          </Text>
+        </View>
+        {todayChallenges.map(item => {
+          const completed = dailyCompleted.has(item.id);
+          return card(item.title, item.detail, actionButton(
+            completed ? 'Concluído ✓' : 'Concluir desafio',
+            () => completeDailyChallenge(item.id),
+            true,
+            completed,
+          ));
+        })}
+        {completedDailyCount === 3 ? card('Selo do dia conquistado ✨', 'Você completou os três desafios deste ciclo de 24 horas. Os próximos desafios chegam no próximo ciclo.') : null}
         {data.goals.filter(goal => goal.progress >= goal.target).map(goal => card(`Meta alcançada: ${goal.title}`, 'Parabéns por registrar seu progresso.'))}
+        {card('Personalize seu espaço', 'Use seus pontos disponíveis na loja para desbloquear temas e ícones. As práticas de bem-estar continuam sempre acessíveis.')}
       </>}
     </ScrollView>
   );
@@ -332,16 +491,27 @@ export default function SprintTwoScreen({ userId, token, darkMode, onThemeChange
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { padding: 20, paddingBottom: 36 },
-  title: { fontSize: 28, fontWeight: '800', marginBottom: 6 },
-  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 18 },
-  tabs: { flexDirection: 'row', gap: 8, paddingBottom: 14 },
-  tab: { minHeight: 44, paddingHorizontal: 14, borderWidth: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  card: { borderWidth: 1, borderRadius: 16, padding: 16, marginBottom: 12 },
-  cardTitle: { fontSize: 17, fontWeight: '700', marginBottom: 8 },
-  body: { fontSize: 15, lineHeight: 22 },
-  input: { borderWidth: 1, borderRadius: 10, padding: 12, marginTop: 10, marginBottom: 4, minHeight: 48 },
-  button: { minHeight: 52, borderWidth: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 17, paddingVertical: 11, marginTop: 10, elevation: 1 },
+  content: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 40 },
+  title: { fontSize: 29, fontWeight: '800', marginBottom: 6, letterSpacing: -0.4 },
+  subtitle: { fontSize: 15, lineHeight: 22, marginBottom: 20 },
+  tabs: { flexDirection: 'row', gap: 9, paddingBottom: 18 },
+  tab: { minHeight: 44, paddingHorizontal: 16, borderWidth: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  tabText: { fontSize: 14, fontWeight: '700' },
+  card: { borderWidth: 1, borderRadius: 21, padding: 18, marginBottom: 15, shadowColor: '#172820', shadowOpacity: 0.045, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
+  cardPressed: { opacity: 0.84, transform: [{ scale: 0.99 }] },
+  cardTitle: { fontSize: 17, lineHeight: 23, fontWeight: '700', marginBottom: 8 },
+  recommendationTitle: { fontSize: 19, lineHeight: 25, fontWeight: '800', marginTop: 5, marginBottom: 7 },
+  storeSectionTitle: { fontSize: 14, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase', marginTop: 10, marginBottom: 8 },
+  customizationOption: { borderWidth: 1, borderRadius: 17, padding: 13, marginBottom: 10 },
+  customizationOptionHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  customizationPreview: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  customizationEmoji: { fontSize: 25 },
+  customizationDescription: { flex: 1 },
+  body: { fontSize: 15, lineHeight: 23 },
+  input: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, marginTop: 12, marginBottom: 5, minHeight: 52, fontSize: 15 },
+  button: { minHeight: 50, borderWidth: 1, borderRadius: 15, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 12, marginTop: 13 },
+  primaryButton: { shadowColor: '#183E32', shadowOpacity: 0.16, shadowRadius: 7, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
   buttonPressed: { opacity: 0.86, transform: [{ scale: 0.985 }] },
-  buttonText: { fontWeight: '700', fontSize: 15, letterSpacing: 0.15 },
+  buttonDisabled: { opacity: 0.62 },
+  buttonText: { fontWeight: '700', fontSize: 15, lineHeight: 20, letterSpacing: 0.15, textAlign: 'center' },
 });

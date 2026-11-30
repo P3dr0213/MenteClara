@@ -43,7 +43,9 @@ import SprintTwoScreen from './src/SprintTwoScreen';
 import SprintThreeScreen from './src/SprintThreeScreen';
 import FriendsScreen from './src/FriendsScreen';
 import { createClientId, getPending, pendingDiary, queueRecord, syncPending, updatePendingMood } from './src/offlineQueue';
-import { syncWellbeing } from './src/wellbeing';
+import { loadWellbeing, syncWellbeing } from './src/wellbeing';
+import { customizationColors } from './src/customizations';
+import type { CustomIconId, CustomThemeId } from './src/customizations';
 
 type Screen =
   | 'login'
@@ -66,6 +68,7 @@ type Screen =
   | 'emergencia'
   | 'profissionais'
   | 'chatIa';
+type ChatBubble = { id: string; from: 'assistant' | 'user'; text: string };
 const moodChoices = [
   { key: 'triste', label: 'Triste', emoji: '😞', light: '#F8ECEF', dark: '#382B32', tone: '#9C5968', darkTone: '#E7B2BE' },
   { key: 'ansioso', label: 'Ansioso', emoji: '😟', light: '#F2EEF8', dark: '#332E3D', tone: '#725C95', darkTone: '#C8B6E4' },
@@ -114,6 +117,8 @@ function MainApp() {
   const [screen, setScreen] = useState<Screen>('home');
   const [session, setSession] = useState<Session | null>(null);
   const [themeMode, setThemeMode] = useState<'light' | 'dark'>('light');
+  const [selectedColorTheme, setSelectedColorTheme] = useState<CustomThemeId>('classic');
+  const [selectedAppIcon, setSelectedAppIcon] = useState<CustomIconId>('leaf');
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -127,6 +132,12 @@ function MainApp() {
   const [moodType, setMoodType] = useState('feliz');
   const [intensity, setIntensity] = useState(4);
   const [description, setDescription] = useState('');
+  const [chatInput, setChatInput] = useState('');
+  const [chatMessages, setChatMessages] = useState<ChatBubble[]>([
+    { id: 'welcome', from: 'assistant' as const, text: 'Oi! Sou o assistente virtual do Mente Clara. Posso responder perguntas gerais ou ajudar você a pensar no que está sentindo. O que gostaria de conversar?' },
+  ]);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState('');
   const [editingMoodId, setEditingMoodId] = useState<string | null>(null);
   const [diaryTitle, setDiaryTitle] = useState('');
   const [diaryText, setDiaryText] = useState('');
@@ -149,12 +160,59 @@ function MainApp() {
   const [isBreathingPaused, setIsBreathingPaused] = useState(false);
   const currentToken = useRef<string | null>(null);
   const breathingScale = useRef(new Animated.Value(1)).current;
+  const handleCustomizationChange = useCallback((colorTheme: CustomThemeId, appIcon: CustomIconId) => {
+    setSelectedColorTheme(colorTheme);
+    setSelectedAppIcon(appIcon);
+  }, []);
+
+  const sendChatMessage = async (value = chatInput) => {
+    const text = value.trim();
+    if (!text || chatLoading) return;
+    if (!session?.token) {
+      setChatError('Entre na sua conta para conversar com o chatbot.');
+      return;
+    }
+    const history = [
+      ...chatMessages.slice(-9).map(item => ({
+        role: item.from === 'assistant' ? 'assistant' as const : 'user' as const,
+        text: item.text,
+      })),
+      { role: 'user' as const, text },
+    ];
+    setChatMessages(current => [...current, { id: `${Date.now()}-user`, from: 'user' as const, text }]);
+    setChatInput('');
+    setChatError('');
+    setChatLoading(true);
+    try {
+      const result = await api.chat(session.token, history);
+      setChatMessages(current => [...current, { id: `${Date.now()}-assistant`, from: 'assistant' as const, text: result.reply }]);
+    } catch (error) {
+      setChatError(message(error));
+    } finally {
+      setChatLoading(false);
+    }
+  };
 
   useEffect(() => {
     getTheme()
       .then(setThemeMode)
       .catch(() => setThemeMode('light'));
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!session?.user.id) {
+      setSelectedColorTheme('classic');
+      setSelectedAppIcon('leaf');
+      return () => { active = false; };
+    }
+    syncWellbeing(session.user.id, session.token).catch(() => loadWellbeing(session.user.id)).then(state => {
+      if (!active) return;
+      setSelectedColorTheme(state.selectedColorTheme || 'classic');
+      setSelectedAppIcon(state.selectedAppIcon || 'leaf');
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [session?.user.id, session?.token]);
 
   useEffect(() => {
     if (screen !== 'respiracao') {
@@ -586,6 +644,7 @@ function MainApp() {
     setDiaryMood('bem');
   }
   const isDarkMode = themeMode === 'dark';
+  const cosmeticColors = customizationColors(selectedColorTheme, isDarkMode);
   const theme = isDarkMode
     ? {
         background: '#111A18',
@@ -594,8 +653,8 @@ function MainApp() {
         text: '#F1F5F2',
         textMuted: '#B5C4BD',
         border: '#34473F',
-        accent: '#75C7A8',
-        accentSoft: '#25443A',
+        accent: cosmeticColors.accent,
+        accentSoft: cosmeticColors.soft,
         danger: '#F0A6A0',
         dangerSoft: '#382825',
         tabBackground: '#17221F',
@@ -608,8 +667,8 @@ function MainApp() {
         text: '#24332F',
         textMuted: '#65746F',
         border: '#E0E8E2',
-        accent: '#2F7563',
-        accentSoft: '#E2F0E9',
+        accent: cosmeticColors.accent,
+        accentSoft: cosmeticColors.soft,
         danger: '#B65A51',
         dangerSoft: '#F8ECEA',
         tabBackground: '#ffffff',
@@ -642,6 +701,27 @@ function MainApp() {
       >
         {label}
       </Text>
+    </Pressable>
+  );
+  const homeShortcutCard = (icon: string, title: string, subtitle: string, onPress: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${subtitle}`}
+      style={({ pressed }) => [
+        styles.diaryShortcutCard,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+        pressed && styles.tilePressed,
+      ]}
+      onPress={onPress}
+    >
+      <View style={styles.diaryShortcutContent}>
+        <Text style={styles.diaryShortcutIcon}>{icon}</Text>
+        <View style={styles.diaryShortcutTextWrap}>
+          <Text style={[styles.diaryShortcutTitle, { color: theme.text }]}>{title}</Text>
+          <Text style={[styles.diaryShortcutSubtitle, { color: theme.textMuted }]}>{subtitle}</Text>
+        </View>
+      </View>
+      <Text style={[styles.diaryShortcutAction, { color: theme.accent }]}>Abrir →</Text>
     </Pressable>
   );
   if (booting || bootError) {
@@ -810,11 +890,11 @@ function MainApp() {
   ] as const;
 
   const moodMeta: Record<string, { label: string; emoji: string }> = {
-    triste: { label: 'Muito mal', emoji: '😞' },
-    ansioso: { label: 'Mal', emoji: '😕' },
+    triste: { label: 'Muito mal', emoji: '😭' },
+    ansioso: { label: 'Mal', emoji: '😞' },
     calmo: { label: 'Normal', emoji: '😐' },
-    feliz: { label: 'Bem', emoji: '🙂' },
-    motivado: { label: 'Muito bem', emoji: '😄' },
+    feliz: { label: 'Bem', emoji: '😊' },
+    motivado: { label: 'Muito bem', emoji: '😁' },
   };
 
   const selectedMoodMeta = moodMeta[moodType] ?? moodMeta.feliz;
@@ -906,6 +986,7 @@ function MainApp() {
         <FriendsScreen
           token={session.token}
           darkMode={isDarkMode}
+          selectedColorTheme={selectedColorTheme}
           onBack={() => setScreen('perfil')}
         />
         {tabs}
@@ -917,6 +998,7 @@ function MainApp() {
       <AssessmentScreen
         key={session.user.id}
         darkMode={isDarkMode}
+        selectedColorTheme={selectedColorTheme}
         onBack={() => setScreen('home')}
         onHelp={() => setScreen('emergencia')}
       />
@@ -929,6 +1011,7 @@ function MainApp() {
         userId={session.user.id}
         onBack={() => setScreen('home')}
         darkMode={isDarkMode}
+        selectedColorTheme={selectedColorTheme}
         onEdit={entry => {
           setEditingMoodId(entry.id);
           setMoodType(entry.tipo);
@@ -944,8 +1027,10 @@ function MainApp() {
       <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
         <SprintTwoScreen
           userId={session.user.id}
-        token={session.token}
+          token={session.token}
           darkMode={isDarkMode}
+          selectedColorTheme={selectedColorTheme}
+          onCustomizationChange={handleCustomizationChange}
           onThemeChange={() => {
             const nextTheme = isDarkMode ? 'light' : 'dark';
             setThemeMode(nextTheme);
@@ -966,6 +1051,7 @@ function MainApp() {
           userId={session.user.id}
           token={session.token}
           darkMode={isDarkMode}
+          selectedColorTheme={selectedColorTheme}
           onSaveReflection={async text => {
             const prompt = 'Exercício de reflexão';
             const clientId = createClientId();
@@ -985,18 +1071,44 @@ function MainApp() {
     );
   }
   if (screen === 'profissionais') {
+    const dialService = (phone: string, name: string) => {
+      Linking.openURL(`tel:${phone}`).catch(() =>
+        Alert.alert('Não foi possível abrir o telefone', `Ligue para ${name} pelo número ${phone}.`),
+      );
+    };
     return (
       <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
-        <ScrollView contentContainerStyle={styles.profileContainer}>
+        <ScrollView contentContainerStyle={[styles.profileContainer, { backgroundColor: theme.background }]}>
           <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>Profissionais</Text>
+          <Text style={[styles.cardText, { color: theme.textMuted, marginBottom: 14 }]}>
+            Toque em um número para abrir o discador. Para acompanhamento profissional, procure a UBS ou o CAPS da sua região.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ligar para o CVV, número 188, apoio emocional gratuito"
+            onPress={() => dialService('188', 'CVV')}
+            style={({ pressed }) => [styles.card, { backgroundColor: theme.surface, borderColor: theme.border, opacity: pressed ? 0.8 : 1 }]}
+          >
+            <Text style={[styles.cardTitle, { color: theme.text }]}>CVV · apoio emocional</Text>
+            <Text style={[styles.emergencyPhone, { color: theme.accent }]}>188</Text>
+            <Text style={[styles.cardText, { color: theme.textMuted }]}>Atendimento gratuito, sigiloso e disponível 24 horas. Feito por voluntários, não é consulta com profissional de saúde.</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ligar para o SAMU, número 192, emergência médica"
+            onPress={() => dialService('192', 'SAMU')}
+            style={({ pressed }) => [styles.card, { backgroundColor: theme.surface, borderColor: theme.border, opacity: pressed ? 0.8 : 1 }]}
+          >
+            <Text style={[styles.cardTitle, { color: theme.text }]}>SAMU · emergência médica</Text>
+            <Text style={[styles.emergencyPhone, { color: theme.danger }]}>192</Text>
+            <Text style={[styles.cardText, { color: theme.textMuted }]}>Use em urgências médicas ou risco imediato. Serviço gratuito, 24 horas.</Text>
+          </Pressable>
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Text style={[styles.cardTitle, { color: theme.text }]}>Diretório ainda não configurado</Text>
-            <Text style={[styles.cardText, { color: theme.textMuted }]}>
-              Este projeto não possui uma fonte verificada de profissionais, região de atendimento ou integração de agendamento. Para evitar apresentar contatos ou credenciais sem confirmação, a lista permanece vazia.
+            <Text style={[styles.cardTitle, { color: theme.text }]}>Atendimento profissional pelo SUS</Text>
+            <Text style={[styles.cardText, { color: theme.textMuted, marginBottom: 14 }]}>
+              A UBS pode orientar o atendimento na sua região; os CAPS oferecem cuidado especializado em saúde mental. Os telefones variam conforme a cidade.
             </Text>
-            <Text style={[styles.cardText, { color: theme.textMuted, marginTop: 12 }]}>
-              Uma integração futura precisa definir uma fonte oficial, consentimento para compartilhar dados e como tratar disponibilidade e emergências.
-            </Text>
+            {button('Saiba como buscar atendimento', () => Linking.openURL('https://www.gov.br/saude/pt-br/assuntos/noticias/2025/setembro/saude-mental-no-sus-saiba-como-buscar-atendimento').catch(() => Alert.alert('Não foi possível abrir', 'Consulte a UBS mais próxima para encontrar atendimento em saúde mental.')), true)}
           </View>
           {button('Voltar à ajuda', () => setScreen('emergencia'), true)}
         </ScrollView>
@@ -1567,11 +1679,7 @@ function MainApp() {
           </Text>
           {button(
             'Conversar com IA',
-            () => {
-              Linking.openURL('https://chatgpt.com/').catch(() =>
-                Alert.alert('Não foi possível abrir', 'Tente acessar https://chatgpt.com/ pelo navegador.'),
-              );
-            },
+            () => setScreen('chatIa'),
             true,
           )}
           {button('Consultar profissionais', () => setScreen('profissionais'), true)}
@@ -1594,24 +1702,34 @@ function MainApp() {
       <SafeAreaView
         style={[styles.safeArea, { backgroundColor: theme.background }]}
       >
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 72 : 0}
+        >
         <ScrollView
           contentContainerStyle={[
             styles.profileContainer,
-            { backgroundColor: theme.background },
+            { backgroundColor: theme.background, flexGrow: 1 },
           ]}
+          keyboardShouldPersistTaps="handled"
         >
-          <Text style={[styles.title, { color: theme.text }]}>Sugestões de apoio</Text>
+          <Text style={[styles.title, { color: theme.text }]}>Conversa de apoio</Text>
+          <Text style={[styles.emergencyText, { color: theme.textMuted, marginBottom: 16 }]}>
+            As mensagens são enviadas ao Google Gemini para gerar respostas. Evite compartilhar dados pessoais. O chatbot não substitui um profissional; em emergência, ligue 192 ou 188.
+          </Text>
 
-          <View
-            style={[
-              styles.aiBubble,
-              { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
-            ]}
-          >
-            <Text style={[styles.aiText, { color: theme.text }]}>
-              Estas sugestões são orientações fixas do aplicativo. Não há uma IA ou atendimento humano neste recurso, e as sugestões não substituem ajuda profissional.
-            </Text>
-          </View>
+          {chatMessages.map(item => (
+            <View key={item.id} style={[styles.chatRow, item.from === 'user' && styles.chatRowUser]}>
+              <View style={[
+                styles.aiBubble,
+                item.from === 'user' ? styles.chatUserBubble : null,
+                { backgroundColor: item.from === 'user' ? theme.accent : theme.surfaceAlt, borderColor: theme.border },
+              ]}>
+                <Text style={[styles.aiText, { color: item.from === 'user' ? '#fff' : theme.text }]}>{item.text}</Text>
+              </View>
+            </View>
+          ))}
 
           <View style={styles.quickActions}>
             <Pressable
@@ -1619,12 +1737,7 @@ function MainApp() {
                 styles.quickAction,
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
-              onPress={() =>
-                Alert.alert(
-                  'IA',
-                  'Tente inspirar por 4 segundos e expirar por 6, repetindo por 5 ciclos.',
-                )
-              }
+              onPress={() => setChatInput('Pode me guiar em uma respiração para eu me acalmar?')}
             >
               <Text style={[styles.quickActionText, { color: theme.text }]}>
                 Respirar
@@ -1635,12 +1748,7 @@ function MainApp() {
                 styles.quickAction,
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
-              onPress={() =>
-                Alert.alert(
-                  'IA',
-                  'Você não está sozinho(a). Posso te ajudar a organizar uma rotina mais tranquila.',
-                )
-              }
+              onPress={() => setChatInput('Estou precisando de apoio. Pode me fazer uma pergunta para começarmos?')}
             >
               <Text style={[styles.quickActionText, { color: theme.text }]}>
                 Apoio
@@ -1658,7 +1766,29 @@ function MainApp() {
               </Text>
             </Pressable>
           </View>
+          {chatError ? <Text style={[styles.chatError, { color: theme.danger }]}>{chatError}</Text> : null}
+          <View style={styles.chatComposer}>
+            <TextInput
+              value={chatInput}
+              onChangeText={setChatInput}
+              placeholder="Escreva uma mensagem..."
+              placeholderTextColor={theme.textMuted}
+              style={[styles.chatInput, { color: theme.text, borderColor: theme.border, backgroundColor: theme.surface }]}
+              multiline
+              editable={!chatLoading}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Enviar mensagem"
+              style={[styles.chatSend, { backgroundColor: theme.accent }, (!chatInput.trim() || chatLoading) && { opacity: 0.5 }]}
+              disabled={!chatInput.trim() || chatLoading}
+              onPress={() => void sendChatMessage()}
+            >
+              {chatLoading ? <ActivityIndicator color="#fff" /> : <Text style={styles.chatSendText}>Enviar</Text>}
+            </Pressable>
+          </View>
         </ScrollView>
+        </KeyboardAvoidingView>
         {tabs}
       </SafeAreaView>
     );
@@ -2001,7 +2131,7 @@ function MainApp() {
           <View style={styles.homeHeader}>
             <View>
               <Text style={[styles.homeBrand, { color: theme.text }]}>
-                Mente Clara
+                {selectedAppIcon === 'leaf' ? '🌿' : selectedAppIcon === 'sun' ? '☀️' : selectedAppIcon === 'flower' ? '🌼' : selectedAppIcon === 'star' ? '⭐' : '💚'} Mente Clara
               </Text>
               <Text style={[styles.homeBrandSubtitle, { color: theme.textMuted }]}>Seu espaço de bem-estar</Text>
             </View>
@@ -2137,7 +2267,7 @@ function MainApp() {
                   { backgroundColor: theme.surface, borderColor: theme.border },
                 ]}
               >
-                <Text style={styles.progressEmoji}>😊</Text>
+                <Text style={styles.progressEmoji}>{selectedMoodMeta.emoji}</Text>
                 <Text
                   style={[styles.progressLabel, { color: theme.textMuted }]}
                 >
@@ -2170,40 +2300,9 @@ function MainApp() {
             <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
               Para você
             </Text>
-            {button('Autoavaliação de bem-estar', () => setScreen('autoavaliacao'), true)}
-            {button('Progresso, dados e reflexão', () => setScreen('progresso'), true)}
-            <Pressable
-              accessibilityRole="button"
-              style={[
-                styles.diaryShortcutCard,
-                { backgroundColor: theme.surface, borderColor: theme.border },
-              ]}
-              onPress={() => setScreen('diario')}
-            >
-              <View style={styles.diaryShortcutContent}>
-                <Text style={styles.diaryShortcutIcon}>📖</Text>
-                <View style={styles.diaryShortcutTextWrap}>
-                  <Text
-                    style={[styles.diaryShortcutTitle, { color: theme.text }]}
-                  >
-                    Diário
-                  </Text>
-                  <Text
-                    style={[
-                      styles.diaryShortcutSubtitle,
-                      { color: theme.textMuted },
-                    ]}
-                  >
-                    Escreva um pouco sobre seu dia
-                  </Text>
-                </View>
-              </View>
-              <Text
-                style={[styles.diaryShortcutAction, { color: theme.accent }]}
-              >
-                Abrir diário →
-              </Text>
-            </Pressable>
+            {homeShortcutCard('✨', 'Autoavaliação', 'Reflita sobre como você tem se sentido', () => setScreen('autoavaliacao'))}
+            {homeShortcutCard('📊', 'Progresso e dados', 'Acompanhe seus registros e reflexões', () => setScreen('progresso'))}
+            {homeShortcutCard('📖', 'Diário', 'Escreva um pouco sobre seu dia', () => setScreen('diario'))}
           </View>
         </>
       );
@@ -2408,6 +2507,47 @@ const styles = StyleSheet.create({
     color: '#1f2d2d',
     fontSize: 15,
     lineHeight: 22,
+  },
+  chatRow: {
+    alignItems: 'flex-start',
+  },
+  chatRowUser: {
+    alignItems: 'flex-end',
+  },
+  chatUserBubble: {
+    borderBottomRightRadius: 5,
+  },
+  chatComposer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    marginTop: 'auto',
+    paddingTop: 10,
+  },
+  chatError: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 8,
+  },
+  chatInput: {
+    flex: 1,
+    minHeight: 46,
+    maxHeight: 120,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 15,
+  },
+  chatSend: {
+    minHeight: 46,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    marginLeft: 8,
+  },
+  chatSendText: {
+    color: '#fff',
+    fontWeight: '700',
   },
   quickActions: {
     flexDirection: 'row',
@@ -2881,6 +3021,7 @@ const styles = StyleSheet.create({
     padding: 16,
     borderWidth: 1,
     borderColor: '#dfe8eb',
+    marginBottom: 12,
     shadowColor: '#000',
     shadowOpacity: 0.03,
     shadowRadius: 8,

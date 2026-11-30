@@ -12,6 +12,24 @@ import {
 import { api, Mood, Period } from './api';
 import { dailyIntensity } from './history';
 import { getPending, pendingMood, removePendingRecord } from './offlineQueue';
+import { customizationColors } from './customizations';
+import type { CustomThemeId } from './customizations';
+
+function localDayKey(value: string) {
+  const date = new Date(value);
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+function dayHeading(value: string) {
+  const date = new Date(value);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (localDayKey(value) === localDayKey(today.toISOString())) return 'Hoje';
+  if (localDayKey(value) === localDayKey(yesterday.toISOString())) return 'Ontem';
+  const formatted = date.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  return formatted.charAt(0).toLocaleUpperCase('pt-BR') + formatted.slice(1);
+}
 
 export default function HistoryScreen({
   token,
@@ -19,18 +37,21 @@ export default function HistoryScreen({
   onBack,
   onEdit = () => undefined,
   darkMode = false,
+  selectedColorTheme = 'classic',
 }: {
   token: string;
   userId?: string;
   onBack: () => void;
   onEdit?: (entry: Mood) => void;
   darkMode?: boolean;
+  selectedColorTheme?: CustomThemeId;
 }) {
   const [period, setPeriod] = useState<Period>('week');
   const [entries, setEntries] = useState<Mood[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const customAccent = customizationColors(selectedColorTheme, darkMode);
   const theme = darkMode
     ? {
         background: '#111A18',
@@ -38,8 +59,8 @@ export default function HistoryScreen({
         text: '#F1F5F2',
         textMuted: '#B5C4BD',
         border: '#34473F',
-        accent: '#75C7A8',
-        accentSoft: '#25443A',
+        accent: customAccent.accent,
+        accentSoft: customAccent.soft,
         danger: '#F0A6A0',
         dangerSoft: '#382825',
       }
@@ -49,8 +70,8 @@ export default function HistoryScreen({
         text: '#24332F',
         textMuted: '#65746F',
         border: '#E0E8E2',
-        accent: '#2F7563',
-        accentSoft: '#E2F0E9',
+        accent: customAccent.accent,
+        accentSoft: customAccent.soft,
         danger: '#B65A51',
         dangerSoft: '#F8ECEA',
       };
@@ -87,6 +108,13 @@ export default function HistoryScreen({
     };
   }, [token, userId, period, reload]);
   const points = dailyIntensity(entries);
+  const groupedEntries = Array.from(entries.reduce((groups, entry) => {
+    const key = localDayKey(entry.criado_em);
+    const group = groups.get(key) || [];
+    group.push(entry);
+    groups.set(key, group);
+    return groups;
+  }, new Map<string, Mood[]>()).values()).map(group => group.sort((a, b) => a.criado_em.localeCompare(b.criado_em)));
   function confirmDelete(entry: Mood) {
     Alert.alert('Excluir registro?', 'Esta ação não pode ser desfeita.', [
       { text: 'Cancelar', style: 'cancel' },
@@ -205,7 +233,16 @@ export default function HistoryScreen({
             <Text style={[styles.subtitle, { color: theme.text }]}>
               Seus registros
             </Text>
-            {entries.map(entry => (
+            <Text style={[styles.help, { color: theme.textMuted }]}>
+              Você pode registrar emoções diferentes em vários momentos do mesmo dia.
+            </Text>
+            {groupedEntries.map(group => (
+              <View key={localDayKey(group[0].criado_em)}>
+                <View style={styles.dayHeadingRow}>
+                  <Text style={[styles.dayHeading, { color: theme.text }]}>{dayHeading(group[0].criado_em)}</Text>
+                  <Text style={[styles.dayCount, { color: theme.textMuted }]}>{group.length} {group.length === 1 ? 'registro' : 'registros'}</Text>
+                </View>
+                {group.map((entry, index) => (
               <View
                 key={entry.id}
                 style={[
@@ -221,7 +258,7 @@ export default function HistoryScreen({
                   {entry.tipo} · intensidade {entry.intensidade}/5
                 </Text>
                 <Text style={{ color: theme.textMuted }}>
-                  {new Date(entry.criado_em).toLocaleString('pt-BR')}
+                  {group.length > 1 ? `${index + 1}º momento · ` : ''}{new Date(entry.criado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                 </Text>
                 {entry.descricao ? (
                   <Text
@@ -238,6 +275,8 @@ export default function HistoryScreen({
                     <Text style={{ color: theme.danger, fontWeight: '700' }}>Excluir</Text>
                   </Pressable>
                 </View>
+              </View>
+                ))}
               </View>
             ))}
           </>
@@ -285,6 +324,9 @@ const styles = StyleSheet.create({
   },
   empty: { color: '#5d6668', lineHeight: 24 },
   help: { color: '#5d6668', marginBottom: 12 },
+  dayHeadingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, marginBottom: 8, paddingHorizontal: 2 },
+  dayHeading: { fontSize: 16, fontWeight: '700' },
+  dayCount: { fontSize: 13 },
   chart: {
     flexDirection: 'row',
     alignItems: 'flex-end',

@@ -17,6 +17,7 @@ export type DiaryEntry = {
   criado_em: string;
 };
 export type Friend = { id: string; nome: string; criado_em: string };
+export type ChatMessage = { role: 'user' | 'assistant'; text: string };
 export type Period = 'week' | 'month';
 export type DataBackup = {
   format: 'mente-clara-backup-v1';
@@ -32,6 +33,11 @@ export type WellbeingSnapshot = {
   goals: { id: string; title: string; target: number; progress: number }[];
   points: number;
   earnedBadges: string[];
+  dailyCycleStartedAt?: string;
+  dailyCompletedChallengeIds?: string[];
+  purchasedCustomizations?: string[];
+  selectedColorTheme?: 'classic' | 'ocean' | 'lavender' | 'sunset';
+  selectedAppIcon?: 'leaf' | 'sun' | 'flower' | 'star' | 'heart';
   updatedAt: string;
 };
 
@@ -113,6 +119,8 @@ export const api = {
   removeFriend: (token: string, id: string) =>
     request<void>('/api/friends/' + id, 'DELETE', token),
   logout: (token: string) => request<void>('/api/auth/logout', 'POST', token),
+  chat: (token: string, messages: ChatMessage[]) =>
+    request<{ reply: string; crisis?: boolean }>('/api/chat', 'POST', token, { messages }),
   saveMood: (
     token: string,
     body: { tipo: string; intensidade: number; descricao?: string; clientId?: string },

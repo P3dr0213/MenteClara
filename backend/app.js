@@ -10,7 +10,7 @@ const {
 const { validateMoodEntry } = require('../src/mood');
 const { validateDiaryEntry } = require('../src/diary');
 
-function createApp({ pool, jwtSecret }) {
+function createApp({ pool, jwtSecret, geminiApiKey = process.env.GEMINI_API_KEY, geminiModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', fetchImpl = fetch }) {
   if (!jwtSecret || jwtSecret.length < 32) {
     throw new Error('Configure JWT_SECRET com pelo menos 32 caracteres.');
   }
@@ -34,6 +34,12 @@ function createApp({ pool, jwtSecret }) {
   const wellbeingActivities = new Set([
     'gratidao', 'pausa', 'alongamento', 'aterramento', 'pausa-corporal',
   ]);
+  const customizationCosts = {
+    'theme-ocean': 15, 'theme-lavender': 25, 'theme-sunset': 35,
+    'icon-sun': 10, 'icon-flower': 20, 'icon-star': 30, 'icon-heart': 40,
+  };
+  const customThemes = new Set(['classic', 'ocean', 'lavender', 'sunset']);
+  const customIcons = new Set(['leaf', 'sun', 'flower', 'star', 'heart']);
   function validateWellbeingState(input) {
     const errors = {};
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -51,6 +57,32 @@ function createApp({ pool, jwtSecret }) {
       new Set(completedActivities).size !== completedActivities.length) {
       errors.completedActivities = 'Lista de atividades concluídas inválida.';
     }
+    const dailyCycleStartedAt = input.dailyCycleStartedAt ?? '';
+    const dailyCompletedChallengeIds = input.dailyCompletedChallengeIds ?? [];
+    if (typeof dailyCycleStartedAt !== 'string' || (dailyCycleStartedAt !== '' && !Number.isFinite(Date.parse(dailyCycleStartedAt)))) {
+      errors.dailyCycleStartedAt = 'Ciclo diário inválido.';
+    }
+    if (!Array.isArray(dailyCompletedChallengeIds) || dailyCompletedChallengeIds.length > 3 ||
+      dailyCompletedChallengeIds.some(id => typeof id !== 'string' || !wellbeingActivities.has(id)) ||
+      new Set(dailyCompletedChallengeIds).size !== dailyCompletedChallengeIds.length) {
+      errors.dailyCompletedChallengeIds = 'Conquistas diárias inválidas.';
+    }
+    const purchasedCustomizations = input.purchasedCustomizations ?? [];
+    if (!Array.isArray(purchasedCustomizations) || purchasedCustomizations.some(id => typeof id !== 'string' || !Object.hasOwn(customizationCosts, id)) ||
+      new Set(purchasedCustomizations).size !== purchasedCustomizations.length) {
+      errors.purchasedCustomizations = 'Personalizações desbloqueadas inválidas.';
+    }
+    const safePurchases = Array.isArray(purchasedCustomizations) ? purchasedCustomizations : [];
+    const selectedColorTheme = input.selectedColorTheme ?? 'classic';
+    if (typeof selectedColorTheme !== 'string' || !customThemes.has(selectedColorTheme) ||
+      (selectedColorTheme !== 'classic' && !safePurchases.includes(`theme-${selectedColorTheme}`))) {
+      errors.selectedColorTheme = 'Desbloqueie o tema antes de selecioná-lo.';
+    }
+    const selectedAppIcon = input.selectedAppIcon ?? 'leaf';
+    if (typeof selectedAppIcon !== 'string' || !customIcons.has(selectedAppIcon) ||
+      (selectedAppIcon !== 'leaf' && !safePurchases.includes(`icon-${selectedAppIcon}`))) {
+      errors.selectedAppIcon = 'Desbloqueie o ícone antes de selecioná-lo.';
+    }
     const goals = input.goals;
     if (!Array.isArray(goals) || goals.length > 30 || goals.some(goal =>
       !goal || typeof goal !== 'object' || typeof goal.id !== 'string' || !/^[\w-]{1,80}$/.test(goal.id) ||
@@ -63,8 +95,10 @@ function createApp({ pool, jwtSecret }) {
     if (!Array.isArray(input.earnedBadges) || input.earnedBadges.some(badge => badge !== 'constancia')) {
       errors.earnedBadges = 'Conquistas inválidas.';
     }
+    const points = Array.isArray(completedActivities) ? completedActivities.length * 10 : 0;
+    const pointsSpent = safePurchases.reduce((sum, id) => sum + (customizationCosts[id] || 0), 0);
+    if (pointsSpent > points) errors.purchasedCustomizations = 'Você não tem pontos suficientes para essas personalizações.';
     if (Object.keys(errors).length) return { valid: false, errors };
-    const points = completedActivities.length * 10;
     const earnedBadges = points >= 50 ? ['constancia'] : [];
     return {
       valid: true,
@@ -73,13 +107,18 @@ function createApp({ pool, jwtSecret }) {
         reminderEnabled: input.reminderEnabled,
         reminderTime: input.reminderTime,
         completedActivities: [...completedActivities],
+        dailyCycleStartedAt,
+        dailyCompletedChallengeIds: [...dailyCompletedChallengeIds],
+        purchasedCustomizations: [...safePurchases],
+        selectedColorTheme,
+        selectedAppIcon,
         goals: goals.map(goal => ({
           id: goal.id,
           title: goal.title.trim(),
           target: goal.target,
           progress: goal.progress,
         })),
-        points,
+        points: points - pointsSpent,
         earnedBadges,
       },
     };
@@ -138,6 +177,48 @@ function createApp({ pool, jwtSecret }) {
       res.json({ ok: true });
     }),
   );
+  app.post('/api/chat', auth, wrap(async (req, res) => {
+    const messages = req.body?.messages;
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 10 ||
+      messages.some(item => !item || !['user', 'assistant'].includes(item.role) ||
+        typeof item.text !== 'string' || !item.text.trim() || item.text.length > 1200)) {
+      return res.status(400).json({ message: 'Envie de 1 a 10 mensagens com até 1.200 caracteres cada.' });
+    }
+    if (!geminiApiKey) {
+      return res.status(503).json({ message: 'O chatbot ainda não está configurado. Adicione GEMINI_API_KEY ao backend para ativar as respostas.' });
+    }
+
+    const latestText = messages[messages.length - 1].text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    if (/(quero me matar|vou me matar|me matar|tirar minha vida|acabar com a minha vida|nao quero mais viver|quero morrer|me machucar|me cortar|suicid)/i.test(latestText)) {
+      return res.json({
+        reply: 'Sinto muito que você esteja passando por isso. Sua segurança vem primeiro: se houver risco imediato, ligue para o SAMU (192) ou vá a um pronto-socorro, e tente ficar perto de alguém de confiança. O CVV atende pelo 188 para conversar. Este chatbot não é um serviço de emergência.',
+        crisis: true,
+      });
+    }
+
+    try {
+      const response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiApiKey },
+        signal: AbortSignal.timeout(20000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: 'Você é um chatbot de apoio emocional para o app Mente Clara. Responda em português do Brasil, com empatia, de forma breve e sem julgamento. Faça perguntas abertas quando ajudarem. Você não é profissional de saúde, não diagnostica nem recomenda medicamentos; sugira apoio profissional quando apropriado. Nunca diga que substitui terapia ou emergência. Se perceber risco de autoagressão, oriente a pessoa a buscar alguém de confiança e ajuda imediata (SAMU 192/pronto-socorro); o CVV 188 oferece apoio emocional. Não afirme que você é humano.' }] },
+          contents: messages.map(item => ({ role: item.role === 'assistant' ? 'model' : 'user', parts: [{ text: item.text.trim() }] })),
+          generationConfig: { maxOutputTokens: 350, temperature: 0.7 },
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const status = response.status === 429 ? 429 : 503;
+        return res.status(status).json({ message: status === 429 ? 'O chatbot atingiu o limite temporário de uso gratuito. Tente novamente mais tarde.' : 'Não foi possível obter uma resposta agora. Tente novamente.' });
+      }
+      const reply = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim();
+      if (!reply) return res.status(503).json({ message: 'Não consegui gerar uma resposta agora. Tente reformular sua mensagem.' });
+      res.json({ reply, crisis: false });
+    } catch {
+      res.status(503).json({ message: 'Não foi possível conectar ao chatbot. Confira a conexão e tente novamente.' });
+    }
+  }));
   app.post(
     '/api/auth/register',
     wrap(async (req, res) => {
@@ -320,11 +401,21 @@ function createApp({ pool, jwtSecret }) {
         return res.json({
           state: {
             reminderEnabled: false, reminderTime: '20:00',
-            completedActivities: [], goals: [], points: 0, earnedBadges: [], updatedAt: '',
+            completedActivities: [], goals: [], points: 0, earnedBadges: [],
+            dailyCycleStartedAt: '', dailyCompletedChallengeIds: [], updatedAt: '',
+            purchasedCustomizations: [], selectedColorTheme: 'classic', selectedAppIcon: 'leaf',
           },
         });
       }
-      res.json({ state: { ...result.rows[0].estado, updatedAt: result.rows[0].atualizado_em.toISOString() } });
+      const storedState = result.rows[0].estado;
+      const earnedPoints = Array.isArray(storedState.completedActivities) ? storedState.completedActivities.length * 10 : 0;
+      const storedPurchases = Array.isArray(storedState.purchasedCustomizations) ? storedState.purchasedCustomizations : [];
+      const spentPoints = storedPurchases.reduce((sum, id) => sum + (Object.hasOwn(customizationCosts, id) ? customizationCosts[id] : 0), 0);
+      res.json({ state: {
+        ...storedState,
+        points: Math.max(0, earnedPoints - spentPoints),
+        updatedAt: result.rows[0].atualizado_em.toISOString(),
+      } });
     }),
   );
   app.put(

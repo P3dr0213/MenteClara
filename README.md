@@ -1,6 +1,6 @@
 # Mente Clara
 
-Aplicativo móvel de acompanhamento de bem-estar desenvolvido com React Native, TypeScript e Expo SDK 57. O projeto inclui autenticação, perfil, registro e histórico de humor, diário, autoavaliação, exercícios de bem-estar, tema claro/escuro, ajuda com acesso externo ao ChatGPT e amizades com QR code e leitura pela câmera.
+Aplicativo móvel de acompanhamento de bem-estar desenvolvido com React Native, TypeScript e Expo SDK 57. O projeto inclui autenticação, perfil, registro e histórico de humor, diário, autoavaliação, exercícios de bem-estar, tema claro/escuro, chatbot Gemini de apoio e amizades com QR code e leitura pela câmera.
 
 > O Mente Clara é uma ferramenta de apoio ao bem-estar. Ele não substitui atendimento médico, psicológico ou serviços de emergência.
 
@@ -247,7 +247,7 @@ O backlog consolidado está em [docs/Backlog_MC_Sprints.xlsx](docs/Backlog_MC_Sp
 - resumo do MVP, versões seguintes e itens futuros;
 - distribuição por Sprint 1, Sprint 2 e Sprint 3;
 - prioridade MoSCoW, complexidade e dependências;
-- análise por IA, comunidade moderada e integrações avançadas ainda fora do escopo atual. A lista básica de amizades e o acesso externo ao ChatGPT foram registrados na Sprint 3.
+- análise de padrões com IA, comunidade moderada e integrações avançadas ainda fora do escopo atual. O chatbot de apoio com Gemini e a lista básica de amizades foram registrados na Sprint 3.
 
 As próximas entregas estão resumidas abaixo, seguindo os IDs, as prioridades e as dependências da planilha. As sprints representam a sequência planejada; datas e responsáveis ainda não estão definidos. Uma história só deve ser considerada concluída após a verificação dos seus critérios de aceite.
 
@@ -326,7 +326,7 @@ Tema claro/escuro, conteúdos, práticas, metas, conquistas e preferências de l
 
 ### Funcionalidades da Sprint 2 disponíveis no código
 
-A área **Bem-estar** reúne lembretes diários, conteúdos educativos, práticas de autocuidado e relaxamento, metas e pontos/conquistas. Os lembretes usam notificações locais no aparelho; cada aparelho exige permissão própria. A configuração é sincronizada na conta e um agendamento local é recriado quando a permissão está disponível. Se o usuário negar a permissão, o app informa como habilitá-la e não remove lembretes existentes durante a tentativa.
+A área **Bem-estar** reúne lembretes diários, conteúdos educativos, práticas de autocuidado e relaxamento, metas e pontos/conquistas. A aba de conquistas apresenta três desafios renovados a cada 24 horas, selos de progresso e uma loja onde pontos desbloqueiam temas e ícones cosméticos; compras e seleções sincronizam na conta. Os lembretes usam notificações locais no aparelho; cada aparelho exige permissão própria. A configuração é sincronizada na conta e um agendamento local é recriado quando a permissão está disponível. Se o usuário negar a permissão, o app informa como habilitá-la e não remove lembretes existentes durante a tentativa.
 
 ## Sprint 3 — dados, sincronização e entrega
 
@@ -344,15 +344,15 @@ Objetivo: ampliar o acesso aos dados e os recursos de acompanhamento, respeitand
 
 - **Exportação e backup:** a API autenticada reúne registros de humor e diário; o app inclui metas, preferências, conquistas e registros pendentes em um arquivo JSON real. O arquivo pode ser compartilhado pelo sistema. A restauração lê um arquivo JSON, mostra a quantidade de registros antes de confirmar, mantém os dados atuais e ignora registros já importados. Limite: 1.000 entradas por arquivo.
 - **Uso offline e sincronização:** novos registros de humor e diário entram na fila segura local quando a API não responde. O envio é tentado na inicialização, no retorno ao app, quando a conectividade volta e por ação manual em **Início → Progresso, dados e reflexão → Sincronizar agora**. Cada envio reutiliza um UUID para evitar duplicação quando a resposta da API se perde. A fila respeita o limite do SecureStore e informa quando não comporta um registro.
-- **Metas e conquistas:** estado de bem-estar salvo localmente e sincronizado no backend, protegido por usuário. O servidor valida atividades e deriva os pontos das atividades concluídas, sem aceitar pontuação arbitrária.
+- **Metas e conquistas:** estado de bem-estar salvo localmente e sincronizado no backend, protegido por usuário. O servidor valida atividades e deriva os pontos das atividades concluídas, sem aceitar pontuação arbitrária. Desafios diários renovam o conjunto a cada 24 horas e exibem um selo quando os três são concluídos.
 - **Reflexão estruturada:** o exercício guiado apresenta etapas para situação, pensamento, emoção, evidências e próximo passo; a resposta é salva no diário.
 - **Relatórios:** a tela de Progresso apresenta contagens e intensidade média calculadas a partir dos registros reais; o histórico exibe o gráfico semanal e mensal. O app não interpreta a intensidade como humor positivo/negativo nem faz diagnóstico.
 
-O catálogo de profissionais está preparado com estado vazio e explica que o projeto não recebeu uma fonte verificável. Não há catálogo, agendamento ou atendimento. A tela de sugestões de apoio usa conteúdo fixo, sem modelo de IA; o botão ChatGPT apenas abre o site externo no navegador e não envia dados do app. Análise de sentimentos não está ativa. A lista básica de amizades e o QR estão implementados; espaços comunitários, denúncias/moderação e integrações com serviços continuam pendentes de requisitos e fontes definidos.
+Não há diretório individual nem agendamento de profissionais. A tela de contatos abre o discador para os números oficiais do CVV (188) e do SAMU (192), e oferece um link do Ministério da Saúde para buscar atendimento por UBS/CAPS. A tela de apoio conversa com o Gemini por meio do backend; requer uma chave `GEMINI_API_KEY` em `backend/.env`. O chat não salva o histórico no servidor e orienta a não compartilhar dados pessoais. O chatbot não substitui atendimento profissional ou serviços de emergência. Análise de sentimentos não está ativa. A lista básica de amizades e o QR estão implementados; espaços comunitários, denúncias/moderação e integrações com serviços continuam pendentes de requisitos e fontes definidos.
 
 ### Tarefas recentes adicionadas à Sprint 3
 
-- **US-025 — ChatGPT externo na emergência:** botão abre `chatgpt.com` no navegador, com aviso de que IA não substitui atendimento profissional ou serviços de emergência. O CVV 188 permanece disponível.
+- **US-025 — Chatbot de apoio:** conversa com Gemini Flash via API autenticada, com chave mantida no backend, limite de contexto, orientação de privacidade e resposta de encaminhamento em mensagens sobre autoagressão. Configure `GEMINI_API_KEY` em `backend/.env`; o CVV 188 e o SAMU 192 permanecem disponíveis.
 - **US-026 — Refinamento visual:** atualização da paleta, dos cartões de humor, dos botões, da hierarquia da tela inicial e da navegação. Leitor de tela, contraste e escala ampliada ainda precisam de validação abrangente.
 - **US-027 — Amizades e QR:** código pessoal e QR, leitura com câmera ou inserção manual, lista sincronizada e remoção de amizades. Validar o fluxo com duas contas.
 - **US-028 — Execução Android por USB:** build instalada e aberta no Galaxy A14 com encaminhamento das portas para API e Metro. O README documenta a seleção do aparelho e os comandos de encaminhamento.

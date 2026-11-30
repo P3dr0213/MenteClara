@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { customizationColors } from './customizations';
+import type { CustomThemeId } from './customizations';
 
 const questions = [
   'Como você percebe seu descanso hoje?',
@@ -16,22 +18,23 @@ const options = [
   'Muito satisfatório',
 ];
 
-type Props = { darkMode: boolean; onBack: () => void; onHelp: () => void };
+type Props = { darkMode: boolean; selectedColorTheme?: CustomThemeId; onBack: () => void; onHelp: () => void };
 
-export default function AssessmentScreen({ darkMode, onBack, onHelp }: Props) {
+export default function AssessmentScreen({ darkMode, selectedColorTheme = 'classic', onBack, onHelp }: Props) {
   const [answers, setAnswers] = useState<(number | null)[]>(
     questions.map(() => null),
   );
   const [showResult, setShowResult] = useState(false);
   const [error, setError] = useState('');
+  const customAccent = customizationColors(selectedColorTheme, darkMode);
   const colors = darkMode
     ? {
         background: '#111A18',
         surface: '#1C2925',
         text: '#F1F5F2',
         muted: '#B5C4BD',
-        accent: '#75C7A8',
-        selected: '#25443A',
+        accent: customAccent.accent,
+        selected: customAccent.soft,
         border: '#52685D',
         error: '#F0A6A0',
       }
@@ -40,8 +43,8 @@ export default function AssessmentScreen({ darkMode, onBack, onHelp }: Props) {
         surface: '#ffffff',
         text: '#24332F',
         muted: '#65746F',
-        accent: '#2F7563',
-        selected: '#E2F0E9',
+        accent: customAccent.accent,
+        selected: customAccent.soft,
         border: '#A6B5AC',
         error: '#B65A51',
       };
