@@ -8,6 +8,7 @@ import {
   Animated,
   KeyboardAvoidingView,
   Platform,
+  Image,
   Pressable,
   ScrollView,
   Text,
@@ -113,6 +114,13 @@ function formatBreathingTimer(value: number) {
   return `${minutes}:${seconds}`;
 }
 
+function localDayKey(value: Date) {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 function MainApp() {
   const [screen, setScreen] = useState<Screen>('home');
   const [session, setSession] = useState<Session | null>(null);
@@ -130,6 +138,8 @@ function MainApp() {
   const [profileError, setProfileError] = useState('');
   const [profileReload, setProfileReload] = useState(0);
   const [moodType, setMoodType] = useState('feliz');
+  const [homeMoodStatus, setHomeMoodStatus] = useState<'loading' | 'recorded' | 'empty' | 'unavailable'>('loading');
+  const [homeMoodNotice, setHomeMoodNotice] = useState('');
   const [intensity, setIntensity] = useState(4);
   const [description, setDescription] = useState('');
   const [chatInput, setChatInput] = useState('');
@@ -159,6 +169,7 @@ function MainApp() {
   );
   const [isBreathingPaused, setIsBreathingPaused] = useState(false);
   const currentToken = useRef<string | null>(null);
+  const homeMoodRevision = useRef(0);
   const breathingScale = useRef(new Animated.Value(1)).current;
   const handleCustomizationChange = useCallback((colorTheme: CustomThemeId, appIcon: CustomIconId) => {
     setSelectedColorTheme(colorTheme);
@@ -273,6 +284,8 @@ function MainApp() {
     await clearSession();
     currentToken.current = null;
     setSession(null);
+    setHomeMoodStatus('loading');
+    setHomeMoodNotice('');
     setName('');
     setEmail('');
     setPassword('');
@@ -427,6 +440,47 @@ function MainApp() {
     };
   }, [screen, session?.user.id, session?.token]);
 
+  useEffect(() => {
+    if (screen !== 'home' || !session?.token || !session.user.id) return;
+    let active = true;
+    const token = session.token;
+    const userId = session.user.id;
+    const today = localDayKey(new Date());
+    const revision = homeMoodRevision.current;
+    setHomeMoodStatus('loading');
+
+    async function loadTodayMood() {
+      const pending = await getPending(userId).catch(() => []);
+      const pendingToday = pending
+        .filter(record => record.kind === 'mood' && localDayKey(new Date(record.createdAt)) === today)
+        .sort((first, second) => second.createdAt.localeCompare(first.createdAt))[0];
+
+      if (!active || currentToken.current !== token || revision !== homeMoodRevision.current) return;
+      if (pendingToday?.kind === 'mood') {
+        setMoodType(pendingToday.value.tipo);
+        setHomeMoodStatus('recorded');
+        return;
+      }
+
+      try {
+        const result = await api.history(token, 'week');
+        if (!active || currentToken.current !== token || revision !== homeMoodRevision.current) return;
+        const todayMood = result.registros
+          .filter(record => localDayKey(new Date(record.criado_em)) === today)
+          .sort((first, second) => second.criado_em.localeCompare(first.criado_em))[0];
+        setHomeMoodStatus(todayMood ? 'recorded' : 'empty');
+        if (todayMood) setMoodType(todayMood.tipo);
+      } catch {
+        if (active && revision === homeMoodRevision.current) setHomeMoodStatus('unavailable');
+      }
+    }
+
+    loadTodayMood();
+    return () => {
+      active = false;
+    };
+  }, [screen, session?.token, session?.user.id]);
+
   async function authenticate() {
     const validation =
       screen === 'cadastro'
@@ -541,6 +595,56 @@ function MainApp() {
       Alert.alert('Sucesso', editingMoodId ? 'Registro atualizado.' : 'Registro salvo.');
     } catch (error) {
       Alert.alert('Erro', message(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function saveQuickMood(type: string) {
+    if (!session?.token || loading) return;
+    const validation = validateMoodEntry({ tipo: type, intensidade: 4, descricao: '' });
+    if (!validation.valid) {
+      Alert.alert('Validação', String(Object.values(validation.errors)[0]));
+      return;
+    }
+
+    const token = session.token;
+    const previousMood = moodType;
+    const previousStatus = homeMoodStatus;
+    const clientId = createClientId();
+    homeMoodRevision.current += 1;
+    setMoodType(type);
+    setHomeMoodNotice('Salvando seu check-in…');
+    setLoading(true);
+    try {
+      await api.saveMood(token, { ...validation.normalized, clientId });
+      if (currentToken.current !== token) return;
+      setHomeMoodStatus('recorded');
+      setHomeMoodNotice('Check-in salvo no seu histórico.');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 0) {
+        try {
+          await queueRecord(session.user.id, {
+            kind: 'mood', id: clientId, createdAt: new Date().toISOString(),
+            value: { ...validation.normalized },
+          });
+          if (currentToken.current !== token) return;
+          setHomeMoodStatus('recorded');
+          setHomeMoodNotice('Salvo neste aparelho; será sincronizado quando a conexão voltar.');
+        } catch (queueError) {
+          if (currentToken.current !== token) return;
+          setMoodType(previousMood);
+          setHomeMoodStatus(previousStatus === 'loading' ? 'unavailable' : previousStatus);
+          setHomeMoodNotice('Não foi possível salvar o check-in. Tente novamente.');
+          Alert.alert('Erro', message(queueError));
+        }
+      } else {
+        if (currentToken.current !== token) return;
+        setMoodType(previousMood);
+        setHomeMoodStatus(previousStatus === 'loading' ? 'unavailable' : previousStatus);
+        setHomeMoodNotice('Não foi possível salvar o check-in. Tente novamente.');
+        Alert.alert('Erro', message(error));
+      }
     } finally {
       setLoading(false);
     }
@@ -765,18 +869,21 @@ function MainApp() {
               },
             ]}
           >
-            <View
-              style={[
-                styles.loginBrandWrap,
-                {
-                  backgroundColor: theme.accentSoft,
-                  borderColor: theme.accent,
-                },
-              ]}
-            >
-              <Text style={[styles.loginBrand, { color: theme.accent }]}>
-                MenteClara
-              </Text>
+            <View style={styles.loginBrandWrap}>
+              <Image
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+                source={require('./assets/icon.png')}
+                style={styles.brandMark}
+              />
+              <View>
+                <Text style={[styles.loginBrand, { color: theme.text }]}>
+                  Mente Clara
+                </Text>
+                <Text style={[styles.loginBrandDescriptor, { color: theme.textMuted }]}>
+                  BEM-ESTAR, NO SEU RITMO
+                </Text>
+              </View>
             </View>
             <Text style={[styles.loginTitle, { color: theme.text }]}>
               {screen === 'cadastro' ? 'Criar conta' : 'Bem-vindo de volta'}
@@ -801,6 +908,9 @@ function MainApp() {
                   onChangeText={setName}
                   maxLength={120}
                   editable={!loading}
+                  autoCapitalize="words"
+                  textContentType="name"
+                  returnKeyType="next"
                   placeholder="Seu nome"
                   placeholderTextColor={theme.textMuted}
                 />
@@ -822,6 +932,9 @@ function MainApp() {
               maxLength={254}
               editable={!loading}
               autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="next"
               keyboardType="email-address"
               placeholder="seu@email.com"
               placeholderTextColor={theme.textMuted}
@@ -840,6 +953,11 @@ function MainApp() {
               value={password}
               onChangeText={setPassword}
               editable={!loading}
+              autoCapitalize="none"
+              autoComplete={screen === 'cadastro' ? 'new-password' : 'current-password'}
+              textContentType={screen === 'cadastro' ? 'newPassword' : 'password'}
+              returnKeyType="done"
+              onSubmitEditing={authenticate}
               secureTextEntry
               placeholder="Sua senha"
               placeholderTextColor={theme.textMuted}
@@ -898,8 +1016,17 @@ function MainApp() {
   };
 
   const selectedMoodMeta = moodMeta[moodType] ?? moodMeta.feliz;
+  const homeMoodRecorded = homeMoodStatus === 'recorded';
 
   const recommendation = (() => {
+    if (!homeMoodRecorded) {
+      return {
+        title: 'Respiração guiada',
+        subtitle: 'Uma pausa breve, no seu ritmo',
+        screen: 'respiracao' as const,
+      };
+    }
+
     if (moodType === 'triste' || moodType === 'ansioso') {
       return {
         title: 'Respiração guiada',
@@ -922,8 +1049,6 @@ function MainApp() {
       screen: 'diario' as const,
     };
   })();
-
-  const progressRecords = diaryEntries.length;
 
   const tabs = (
     <View
@@ -2129,11 +2254,20 @@ function MainApp() {
       content = (
         <>
           <View style={styles.homeHeader}>
-            <View>
-              <Text style={[styles.homeBrand, { color: theme.text }]}>
-                {selectedAppIcon === 'leaf' ? '🌿' : selectedAppIcon === 'sun' ? '☀️' : selectedAppIcon === 'flower' ? '🌼' : selectedAppIcon === 'star' ? '⭐' : '💚'} Mente Clara
-              </Text>
-              <Text style={[styles.homeBrandSubtitle, { color: theme.textMuted }]}>Seu espaço de bem-estar</Text>
+            <View style={styles.homeBrandWrap}>
+              <View style={[styles.homeBrandIcon, { backgroundColor: theme.accentSoft }]}>
+                <Text style={[styles.homeBrandIconText, { color: theme.accent }]}>
+                  {selectedAppIcon === 'leaf' ? '🌿' : selectedAppIcon === 'sun' ? '☀️' : selectedAppIcon === 'flower' ? '🌼' : selectedAppIcon === 'star' ? '⭐' : '💚'}
+                </Text>
+              </View>
+              <View>
+                <Text style={[styles.homeBrand, { color: theme.text }]}>
+                  Mente Clara
+                </Text>
+                <Text style={[styles.homeBrandSubtitle, { color: theme.textMuted }]}>
+                  Seu espaço de bem-estar
+                </Text>
+              </View>
             </View>
           </View>
 
@@ -2156,51 +2290,15 @@ function MainApp() {
             <View style={styles.moodQuickGrid}>
               {quickMoodOptions.map(option => {
                 const tone = moodChoices.find(item => item.key === option.key)!;
-                const selected = moodType === option.key;
+                const selected = homeMoodRecorded && moodType === option.key;
                 return (
                   <Pressable
                     key={option.key}
                     accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={async () => {
-                    setMoodType(option.key);
-                    const validation = validateMoodEntry({
-                      tipo: option.key,
-                      intensidade: 4,
-                      descricao: '',
-                    });
-
-                    if (!validation.valid) {
-                      Alert.alert(
-                        'Validação',
-                        String(Object.values(validation.errors)[0]),
-                      );
-                      return;
-                    }
-
-                    if (!session?.token) {
-                      return;
-                    }
-
-                    const clientId = createClientId();
-                    try {
-                      await api.saveMood(session.token, { ...validation.normalized, clientId });
-                    } catch (error) {
-                      if (error instanceof ApiError && error.status === 0) {
-                        try {
-                          await queueRecord(session.user.id, {
-                            kind: 'mood', id: clientId, createdAt: new Date().toISOString(),
-                            value: { ...validation.normalized },
-                          });
-                          Alert.alert('Salvo neste aparelho', 'O registro será enviado quando a conexão retornar.');
-                        } catch (queueError) {
-                          Alert.alert('Erro', message(queueError));
-                        }
-                      } else {
-                        Alert.alert('Erro', message(error));
-                      }
-                    }
-                    }}
+                    accessibilityLabel={`Registrar humor: ${option.label}`}
+                    accessibilityState={{ selected, disabled: loading }}
+                    disabled={loading}
+                    onPress={() => saveQuickMood(option.key)}
                     style={({ pressed }) => [
                       styles.moodQuickButton,
                       { backgroundColor: isDarkMode ? tone.dark : tone.light, borderColor: isDarkMode ? tone.dark + '88' : tone.light },
@@ -2220,15 +2318,28 @@ function MainApp() {
 
             <View style={styles.homeMoodSummaryRow}>
               <Text style={[styles.homeMoodSummaryText, { color: theme.text }]}>
-                Hoje você está se sentindo {selectedMoodMeta.emoji}{' '}
-                {selectedMoodMeta.label}
+                {homeMoodRecorded
+                  ? `Check-in de hoje: ${selectedMoodMeta.emoji} ${selectedMoodMeta.label}`
+                  : homeMoodStatus === 'empty'
+                  ? 'Seu check-in de hoje ainda não foi feito.'
+                  : homeMoodStatus === 'loading'
+                  ? 'Conferindo o check-in de hoje…'
+                  : 'Não foi possível consultar o check-in agora.'}
               </Text>
               <Pressable onPress={() => setScreen('humor')}>
                 <Text style={[styles.homeMoodLink, { color: theme.accent }]}>
-                  Alterar
+                  Detalhar
                 </Text>
               </Pressable>
             </View>
+            {homeMoodNotice ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.homeMoodNotice, { color: theme.textMuted }]}
+              >
+                {homeMoodNotice}
+              </Text>
+            ) : null}
           </View>
 
           <View
@@ -2258,7 +2369,7 @@ function MainApp() {
 
           <View style={styles.sectionBlock}>
             <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
-              Seu progresso
+              Seu cuidado
             </Text>
             <View style={styles.progressRow}>
               <View
@@ -2267,14 +2378,20 @@ function MainApp() {
                   { backgroundColor: theme.surface, borderColor: theme.border },
                 ]}
               >
-                <Text style={styles.progressEmoji}>{selectedMoodMeta.emoji}</Text>
+                <Text style={styles.progressEmoji}>{homeMoodRecorded ? selectedMoodMeta.emoji : '○'}</Text>
                 <Text
                   style={[styles.progressLabel, { color: theme.textMuted }]}
                 >
-                  Humor
+                  Check-in
                 </Text>
                 <Text style={[styles.progressValue, { color: theme.text }]}>
-                  {selectedMoodMeta.label}
+                  {homeMoodRecorded
+                    ? selectedMoodMeta.label
+                    : homeMoodStatus === 'empty'
+                    ? 'Ainda não feito'
+                    : homeMoodStatus === 'loading'
+                    ? 'Conferindo…'
+                    : 'Indisponível'}
                 </Text>
               </View>
               <View
@@ -2283,14 +2400,14 @@ function MainApp() {
                   { backgroundColor: theme.surface, borderColor: theme.border },
                 ]}
               >
-                <Text style={styles.progressEmoji}>🔥</Text>
+                <Text style={styles.progressEmoji}>📖</Text>
                 <Text
                   style={[styles.progressLabel, { color: theme.textMuted }]}
                 >
-                  Registros
+                  Diário
                 </Text>
                 <Text style={[styles.progressValue, { color: theme.text }]}>
-                  {progressRecords} dias
+                  Um espaço seu
                 </Text>
               </View>
             </View>
@@ -2593,19 +2710,26 @@ const styles = StyleSheet.create({
   },
   loginBrandWrap: {
     alignSelf: 'flex-start',
-    backgroundColor: '#eaf8f2',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#bfe7d5',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 22,
+  },
+  brandMark: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
   },
   loginBrand: {
-    color: '#1f8a68',
     fontWeight: '800',
-    fontSize: 12,
-    letterSpacing: 0.8,
+    fontSize: 19,
+    letterSpacing: -0.3,
+  },
+  loginBrandDescriptor: {
+    marginTop: 3,
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 1.1,
   },
   loginTitle: {
     fontSize: 30,
@@ -2843,6 +2967,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 18,
   },
+  homeBrandWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+  },
+  homeBrandIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  homeBrandIconText: {
+    fontSize: 21,
+  },
   homeBrand: {
     fontSize: 20,
     fontWeight: '800',
@@ -2950,6 +3089,11 @@ const styles = StyleSheet.create({
     color: '#2d3c3d',
     fontWeight: '600',
     flexShrink: 1,
+  },
+  homeMoodNotice: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 9,
   },
   homeMoodLink: {
     color: '#1f8a68',
