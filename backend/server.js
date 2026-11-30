@@ -2,6 +2,9 @@ const path = require('node:path');
 require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 
 function getRuntimeConnectionString() {
+  // The migration URL is only needed by the build-time migration command.
+  // Never keep this administrative credential in the API process environment.
+  delete process.env.MIGRATION_DATABASE_URL;
   const connectionString = process.env.DATABASE_URL;
   const appDbPassword = process.env.APP_DB_PASSWORD;
   if (!connectionString || !appDbPassword) return connectionString;
