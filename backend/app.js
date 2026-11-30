@@ -418,14 +418,24 @@ function createApp({ pool, jwtSecret, geminiApiKey = process.env.GEMINI_API_KEY,
         });
       }
       const storedState = result.rows[0].estado;
-      const challengePoints = Number.isSafeInteger(storedState.dailyChallengePoints) && storedState.dailyChallengePoints >= 0 && storedState.dailyChallengePoints <= 10_000_000
+      const completedDailyChallenges = Array.isArray(storedState.dailyCompletedChallengeIds)
+        ? storedState.dailyCompletedChallengeIds
+        : [];
+      const cycleStartedAt = Date.parse(storedState.dailyCycleStartedAt || '') || 0;
+      const hasActiveDailyCycle = cycleStartedAt > 0 && Date.now() - cycleStartedAt < 24 * 60 * 60 * 1000;
+      const hasStoredChallengePoints = Number.isSafeInteger(storedState.dailyChallengePoints) &&
+        storedState.dailyChallengePoints >= 0 && storedState.dailyChallengePoints <= 10_000_000;
+      const challengePoints = hasStoredChallengePoints
         ? storedState.dailyChallengePoints
-        : 0;
+        : hasActiveDailyCycle
+          ? completedDailyChallenges.length * 10
+          : 0;
       const earnedPoints = (Array.isArray(storedState.completedActivities) ? storedState.completedActivities.length * 10 : 0) + challengePoints;
       const storedPurchases = Array.isArray(storedState.purchasedCustomizations) ? storedState.purchasedCustomizations : [];
       const spentPoints = storedPurchases.reduce((sum, id) => sum + (Object.hasOwn(customizationCosts, id) ? customizationCosts[id] : 0), 0);
       res.json({ state: {
         ...storedState,
+        dailyChallengePoints: challengePoints,
         points: Math.max(0, earnedPoints - spentPoints),
         updatedAt: result.rows[0].atualizado_em.toISOString(),
       } });
