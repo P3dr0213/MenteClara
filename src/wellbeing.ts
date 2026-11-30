@@ -69,8 +69,8 @@ export function parseWellbeingState(value: unknown): WellbeingState | null {
   const points = normalizedActivities.length * 10;
   const purchasedIds = Array.isArray(purchasedCustomizations) ? purchasedCustomizations as string[] : [];
   const spent = pointsSpent(purchasedIds);
-  const theme = typeof selectedColorTheme === 'string' ? selectedColorTheme : 'classic';
-  const icon = typeof selectedAppIcon === 'string' ? selectedAppIcon : 'leaf';
+  const theme = (typeof selectedColorTheme === 'string' ? selectedColorTheme : 'classic') as NonNullable<WellbeingSnapshot['selectedColorTheme']>;
+  const icon = (typeof selectedAppIcon === 'string' ? selectedAppIcon : 'leaf') as NonNullable<WellbeingSnapshot['selectedAppIcon']>;
   const themeRewardId = theme === 'classic' ? null : `theme-${theme}`;
   const iconRewardId = icon === 'leaf' ? null : `icon-${icon}`;
   if (spent > points || (themeRewardId && !purchasedIds.includes(themeRewardId)) ||
@@ -85,8 +85,8 @@ export function parseWellbeingState(value: unknown): WellbeingState | null {
     ...(typeof dailyCycleStartedAt === 'string' ? { dailyCycleStartedAt } : {}),
     ...(Array.isArray(dailyCompletedChallengeIds) ? { dailyCompletedChallengeIds: dailyCompletedChallengeIds as string[] } : {}),
     ...(Array.isArray(purchasedCustomizations) ? { purchasedCustomizations: purchasedIds } : {}),
-    ...(typeof selectedColorTheme === 'string' ? { selectedColorTheme } : {}),
-    ...(typeof selectedAppIcon === 'string' ? { selectedAppIcon } : {}),
+    ...(typeof selectedColorTheme === 'string' ? { selectedColorTheme: theme } : {}),
+    ...(typeof selectedAppIcon === 'string' ? { selectedAppIcon: icon } : {}),
     updatedAt: typeof state.updatedAt === 'string' ? state.updatedAt : '',
   };
 }
