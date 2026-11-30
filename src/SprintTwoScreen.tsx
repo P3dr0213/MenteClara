@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,7 +20,7 @@ import {
 } from './wellbeing';
 import { api, ApiError, Mood } from './api';
 import { recommendActivity, summarizeMoodNotes } from './sentiment';
-import { customizationColors, customizationCosts, iconRewards, themeRewards } from './customizations';
+import { customizationColors, customizationCosts, iconRewards, pointsSpent, themeRewards } from './customizations';
 import type { CustomIconId, CustomThemeId } from './customizations';
 
 Notifications.setNotificationHandler({
@@ -91,6 +91,8 @@ function challengesForCycle(startedAt: string) {
 
 export default function SprintTwoScreen({ userId, token, darkMode, selectedColorTheme, onCustomizationChange, onThemeChange, onBreathing }: Props) {
   const [data, setData] = useState<WellbeingState | null>(null);
+  const latestData = useRef<WellbeingState | null>(null);
+  const mutationQueue = useRef<Promise<void>>(Promise.resolve());
   const [goalTitle, setGoalTitle] = useState('');
   const [goalTarget, setGoalTarget] = useState('7');
   const [reminderTime, setReminderTime] = useState('20:00');
@@ -110,6 +112,7 @@ export default function SprintTwoScreen({ userId, token, darkMode, selectedColor
     let active = true;
     reconcileWellbeing(userId, token).catch(() => loadWellbeing(userId)).then(async value => {
       if (active) {
+        latestData.current = value;
         setData(value);
         onCustomizationChange(value.selectedColorTheme || 'classic', value.selectedAppIcon || 'leaf');
         setReminderTime(value.reminderTime);
@@ -143,32 +146,53 @@ export default function SprintTwoScreen({ userId, token, darkMode, selectedColor
     return () => { active = false; };
   }, [token, userId, insightsReload]);
 
-  async function update(change: (current: WellbeingState) => WellbeingState): Promise<boolean> {
-    if (!data) return false;
-    const next = { ...change(data), updatedAt: new Date().toISOString() };
-    setData(next);
-    try {
-      await saveWellbeing(userId, next);
-      const saved = await api.saveWellbeing(token, wellbeingPayload(next));
-      await saveWellbeing(userId, saved.state);
-      setData(saved.state);
-      return true;
-    } catch (error) {
-      if (!(error instanceof ApiError && error.status === 0)) {
-        setData(data);
-        Alert.alert('Erro', error instanceof Error ? error.message : 'Não foi possível sincronizar suas alterações.');
-        return false;
-      }
-      try {
-        await saveWellbeing(userId, next);
-        Alert.alert('Salvo neste aparelho', 'A alteração será sincronizada quando a conexão retornar.');
-        return true;
-      } catch (storageError) {
-        setData(data);
-        Alert.alert('Erro', storageError instanceof Error ? storageError.message : 'Não foi possível salvar com segurança.');
-        return false;
-      }
-    }
+  function update(change: (current: WellbeingState) => WellbeingState): Promise<boolean> {
+    return new Promise(resolve => {
+      mutationQueue.current = mutationQueue.current.then(async () => {
+        const current = latestData.current;
+        if (!current) {
+          resolve(false);
+          return;
+        }
+        const changed = change(current);
+        if (changed === current) {
+          resolve(false);
+          return;
+        }
+        const next = { ...changed, updatedAt: new Date().toISOString() };
+        latestData.current = next;
+        setData(next);
+        try {
+          await saveWellbeing(userId, next);
+          const saved = await api.saveWellbeing(token, wellbeingPayload(next));
+          await saveWellbeing(userId, saved.state);
+          latestData.current = saved.state;
+          setData(saved.state);
+          resolve(true);
+        } catch (error) {
+          if (!(error instanceof ApiError && error.status === 0)) {
+            latestData.current = current;
+            setData(current);
+            Alert.alert('Erro', error instanceof Error ? error.message : 'Não foi possível sincronizar suas alterações.');
+            resolve(false);
+            return;
+          }
+          try {
+            await saveWellbeing(userId, next);
+            Alert.alert('Salvo neste aparelho', 'A alteração será sincronizada quando a conexão retornar.');
+            resolve(true);
+          } catch (storageError) {
+            latestData.current = current;
+            setData(current);
+            Alert.alert('Erro', storageError instanceof Error ? storageError.message : 'Não foi possível salvar com segurança.');
+            resolve(false);
+          }
+        }
+      }).catch(error => {
+        Alert.alert('Erro', error instanceof Error ? error.message : 'Não foi possível salvar suas alterações.');
+        resolve(false);
+      });
+    });
   }
 
   useEffect(() => {
@@ -214,19 +238,9 @@ export default function SprintTwoScreen({ userId, token, darkMode, selectedColor
         setNotificationNotice('');
         await clearDailyReminder();
       }
-      const next = { ...data, reminderEnabled: enabled, reminderTime, updatedAt: new Date().toISOString() };
-      setData(next);
-      await saveWellbeing(userId, next);
-      try {
-        const saved = await api.saveWellbeing(token, wellbeingPayload(next));
-        await saveWellbeing(userId, saved.state);
-        setData(saved.state);
+      const saved = await update(current => ({ ...current, reminderEnabled: enabled, reminderTime }));
+      if (!saved) return;
       if (!enabled) setNotificationNotice('');
-      } catch (error) {
-        if (!(error instanceof ApiError && error.status === 0)) throw error;
-        Alert.alert('Lembrete atualizado', 'A preferência foi salva neste aparelho e será sincronizada quando a conexão retornar.');
-        return;
-      }
       Alert.alert('Lembrete atualizado', enabled ? `Você receberá um lembrete diário às ${reminderTime}.` : 'Lembretes desativados.');
     } catch {
       Alert.alert('Erro', 'Não foi possível configurar o lembrete neste aparelho.');
@@ -235,11 +249,17 @@ export default function SprintTwoScreen({ userId, token, darkMode, selectedColor
 
   function completeActivity(id: string) {
     if (!data || data.completedActivities.includes(id)) return;
-    const earned = data.points + 10;
-    const badges = earned >= 50 && !data.earnedBadges.includes('constancia')
-      ? [...data.earnedBadges, 'constancia']
-      : data.earnedBadges;
-    update(current => ({ ...current, completedActivities: [...current.completedActivities, id], points: earned, earnedBadges: badges }));
+    update(current => {
+      if (current.completedActivities.includes(id)) return current;
+      const completedActivities = [...current.completedActivities, id];
+      const earnedPoints = completedActivities.length * 10;
+      return {
+        ...current,
+        completedActivities,
+        points: Math.max(0, earnedPoints - pointsSpent(current.purchasedCustomizations || [])),
+        earnedBadges: earnedPoints >= 50 ? ['constancia'] : current.earnedBadges,
+      };
+    });
   }
 
   function completeDailyChallenge(id: string) {
@@ -252,23 +272,28 @@ export default function SprintTwoScreen({ userId, token, darkMode, selectedColor
 
   async function unlockCustomization(rewardId: string) {
     if (!data || !Object.hasOwn(customizationCosts, rewardId)) return;
-    const owned = data.purchasedCustomizations || [];
-    if (owned.includes(rewardId)) return;
     const cost = customizationCosts[rewardId];
-    const balance = Math.max(0, data.points);
-    if (balance < cost) {
-      Alert.alert('Pontos insuficientes', `Faltam ${cost - balance} pontos para desbloquear esta personalização.`);
-      return;
-    }
-    const nextTheme = rewardId.startsWith('theme-') ? rewardId.slice('theme-'.length) as CustomThemeId : data.selectedColorTheme || 'classic';
-    const nextIcon = rewardId.startsWith('icon-') ? rewardId.slice('icon-'.length) as CustomIconId : data.selectedAppIcon || 'leaf';
-    const saved = await update(current => ({
-      ...current,
-      points: Math.max(0, current.points - cost),
-      purchasedCustomizations: [...(current.purchasedCustomizations || []), rewardId],
-      selectedColorTheme: nextTheme,
-      selectedAppIcon: nextIcon,
-    }));
+    let insufficientPoints = 0;
+    let nextTheme: CustomThemeId = 'classic';
+    let nextIcon: CustomIconId = 'leaf';
+    const saved = await update(current => {
+      const owned = current.purchasedCustomizations || [];
+      if (owned.includes(rewardId)) return current;
+      if (current.points < cost) {
+        insufficientPoints = cost - current.points;
+        return current;
+      }
+      nextTheme = rewardId.startsWith('theme-') ? rewardId.slice('theme-'.length) as CustomThemeId : current.selectedColorTheme || 'classic';
+      nextIcon = rewardId.startsWith('icon-') ? rewardId.slice('icon-'.length) as CustomIconId : current.selectedAppIcon || 'leaf';
+      return {
+        ...current,
+        points: current.points - cost,
+        purchasedCustomizations: [...owned, rewardId],
+        selectedColorTheme: nextTheme,
+        selectedAppIcon: nextIcon,
+      };
+    });
+    if (insufficientPoints) Alert.alert('Pontos insuficientes', `Faltam ${insufficientPoints} pontos para desbloquear esta personalização.`);
     if (saved) onCustomizationChange(nextTheme, nextIcon);
   }
 
