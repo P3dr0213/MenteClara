@@ -174,7 +174,11 @@ function createApp({ pool, jwtSecret, geminiApiKey = process.env.GEMINI_API_KEY,
     '/health',
     wrap(async (_req, res) => {
       await pool.query('SELECT 1');
-      res.json({ ok: true, revision: process.env.RENDER_GIT_COMMIT || 'local' });
+      res.json({
+        ok: true,
+        revision: process.env.RENDER_GIT_COMMIT || 'local',
+        chatConfigured: Boolean(geminiApiKey),
+      });
     }),
   );
   app.post('/api/chat', auth, wrap(async (req, res) => {

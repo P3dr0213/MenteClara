@@ -6,7 +6,7 @@ Para testar em uma rede Wi-Fi, inicie a API com `npm run api:lan` e o Metro com 
 
 ## Chatbot Gemini
 
-O endpoint autenticado `POST /api/chat` recebe até 10 mensagens recentes, cada uma com `role` (`user` ou `assistant`) e `text` de até 1.200 caracteres. Configure `GEMINI_API_KEY` em `backend/.env`; a chave pode ser criada no [Google AI Studio](https://aistudio.google.com/apikey). `GEMINI_MODEL` é opcional e usa `gemini-3.5-flash-lite` por padrão. A chave permanece no servidor e não deve ser incluída no app. Se não houver chave configurada, o endpoint responde com HTTP 503.
+O endpoint autenticado `POST /api/chat` recebe até 10 mensagens recentes, cada uma com `role` (`user` ou `assistant`) e `text` de até 1.200 caracteres. Em produção, cadastre `GEMINI_API_KEY` como variável secreta do serviço no Render; localmente, configure-a em `backend/.env`. Crie a chave no [Google AI Studio](https://aistudio.google.com/apikey). `GEMINI_MODEL` é opcional e usa `gemini-3.5-flash-lite` por padrão. A chave permanece no servidor e não deve ser incluída no app. `/health` informa apenas `chatConfigured: true/false`, nunca o valor da chave. Se não houver chave configurada, o endpoint responde com HTTP 503.
 
 As mensagens são enviadas ao Google para gerar respostas. No nível gratuito, o Google informa que pode usar conteúdo enviado para melhorar os produtos; evite enviar dados pessoais ou informações sensíveis. O chat não guarda o histórico no backend. Ele não substitui atendimento profissional ou serviços de emergência. Mensagens que indicam risco de autoagressão recebem orientação fixa para buscar ajuda imediata, SAMU 192 e CVV 188.
 
