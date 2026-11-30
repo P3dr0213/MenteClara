@@ -59,6 +59,7 @@ function createApp({ pool, jwtSecret, geminiApiKey = process.env.GEMINI_API_KEY,
     }
     const dailyCycleStartedAt = input.dailyCycleStartedAt ?? '';
     const dailyCompletedChallengeIds = input.dailyCompletedChallengeIds ?? [];
+    const dailyChallengePoints = input.dailyChallengePoints ?? 0;
     if (typeof dailyCycleStartedAt !== 'string' || (dailyCycleStartedAt !== '' && !Number.isFinite(Date.parse(dailyCycleStartedAt)))) {
       errors.dailyCycleStartedAt = 'Ciclo diário inválido.';
     }
@@ -66,6 +67,9 @@ function createApp({ pool, jwtSecret, geminiApiKey = process.env.GEMINI_API_KEY,
       dailyCompletedChallengeIds.some(id => typeof id !== 'string' || !wellbeingActivities.has(id)) ||
       new Set(dailyCompletedChallengeIds).size !== dailyCompletedChallengeIds.length) {
       errors.dailyCompletedChallengeIds = 'Conquistas diárias inválidas.';
+    }
+    if (!Number.isSafeInteger(dailyChallengePoints) || dailyChallengePoints < 0 || dailyChallengePoints > 10_000_000) {
+      errors.dailyChallengePoints = 'Pontos de desafios diários inválidos.';
     }
     const purchasedCustomizations = input.purchasedCustomizations ?? [];
     if (!Array.isArray(purchasedCustomizations) || purchasedCustomizations.some(id => typeof id !== 'string' || !Object.hasOwn(customizationCosts, id)) ||
@@ -95,7 +99,8 @@ function createApp({ pool, jwtSecret, geminiApiKey = process.env.GEMINI_API_KEY,
     if (!Array.isArray(input.earnedBadges) || input.earnedBadges.some(badge => badge !== 'constancia')) {
       errors.earnedBadges = 'Conquistas inválidas.';
     }
-    const points = Array.isArray(completedActivities) ? completedActivities.length * 10 : 0;
+    const points = (Array.isArray(completedActivities) ? completedActivities.length * 10 : 0) +
+      (Number.isSafeInteger(dailyChallengePoints) && dailyChallengePoints >= 0 && dailyChallengePoints <= 10_000_000 ? dailyChallengePoints : 0);
     const pointsSpent = safePurchases.reduce((sum, id) => sum + (customizationCosts[id] || 0), 0);
     if (pointsSpent > points) errors.purchasedCustomizations = 'Você não tem pontos suficientes para essas personalizações.';
     if (Object.keys(errors).length) return { valid: false, errors };
@@ -109,6 +114,7 @@ function createApp({ pool, jwtSecret, geminiApiKey = process.env.GEMINI_API_KEY,
         completedActivities: [...completedActivities],
         dailyCycleStartedAt,
         dailyCompletedChallengeIds: [...dailyCompletedChallengeIds],
+        dailyChallengePoints,
         purchasedCustomizations: [...safePurchases],
         selectedColorTheme,
         selectedAppIcon,
@@ -406,13 +412,16 @@ function createApp({ pool, jwtSecret, geminiApiKey = process.env.GEMINI_API_KEY,
           state: {
             reminderEnabled: false, reminderTime: '20:00',
             completedActivities: [], goals: [], points: 0, earnedBadges: [],
-            dailyCycleStartedAt: '', dailyCompletedChallengeIds: [], updatedAt: '',
+            dailyCycleStartedAt: '', dailyCompletedChallengeIds: [], dailyChallengePoints: 0, updatedAt: '',
             purchasedCustomizations: [], selectedColorTheme: 'classic', selectedAppIcon: 'leaf',
           },
         });
       }
       const storedState = result.rows[0].estado;
-      const earnedPoints = Array.isArray(storedState.completedActivities) ? storedState.completedActivities.length * 10 : 0;
+      const challengePoints = Number.isSafeInteger(storedState.dailyChallengePoints) && storedState.dailyChallengePoints >= 0 && storedState.dailyChallengePoints <= 10_000_000
+        ? storedState.dailyChallengePoints
+        : 0;
+      const earnedPoints = (Array.isArray(storedState.completedActivities) ? storedState.completedActivities.length * 10 : 0) + challengePoints;
       const storedPurchases = Array.isArray(storedState.purchasedCustomizations) ? storedState.purchasedCustomizations : [];
       const spentPoints = storedPurchases.reduce((sum, id) => sum + (Object.hasOwn(customizationCosts, id) ? customizationCosts[id] : 0), 0);
       res.json({ state: {

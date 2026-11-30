@@ -252,7 +252,7 @@ export default function SprintTwoScreen({ userId, token, darkMode, selectedColor
     update(current => {
       if (current.completedActivities.includes(id)) return current;
       const completedActivities = [...current.completedActivities, id];
-      const earnedPoints = completedActivities.length * 10;
+      const earnedPoints = completedActivities.length * 10 + (current.dailyChallengePoints || 0);
       return {
         ...current,
         completedActivities,
@@ -266,7 +266,15 @@ export default function SprintTwoScreen({ userId, token, darkMode, selectedColor
     update(current => {
       const completed = current.dailyCompletedChallengeIds || [];
       if (completed.includes(id)) return current;
-      return { ...current, dailyCompletedChallengeIds: [...completed, id] };
+      const dailyChallengePoints = (current.dailyChallengePoints || 0) + 10;
+      const earnedPoints = current.completedActivities.length * 10 + dailyChallengePoints;
+      return {
+        ...current,
+        dailyCompletedChallengeIds: [...completed, id],
+        dailyChallengePoints,
+        points: Math.max(0, earnedPoints - pointsSpent(current.purchasedCustomizations || [])),
+        earnedBadges: earnedPoints >= 50 ? ['constancia'] : current.earnedBadges,
+      };
     });
   }
 
@@ -438,7 +446,7 @@ export default function SprintTwoScreen({ userId, token, darkMode, selectedColor
           <Text style={[styles.body, { color: theme.muted }]}>Controles com rótulos para leitor de tela. O tamanho do texto também pode ser ampliado nas configurações do aparelho.</Text>
           {actionButton(darkMode ? 'Ativar tema claro' : 'Ativar tema escuro', onThemeChange, true)}
         </View>
-        {card('Pontos de cuidado', `Saldo: ${availablePoints} pontos para desbloquear temas e ícones. Cada prática diferente vale 10 pontos.`)}
+        {card('Pontos de cuidado', `Saldo: ${availablePoints} pontos para desbloquear temas e ícones. Cada prática diferente e cada desafio diário concluído valem 10 pontos.`)}
       </>}
 
       {tab === 'conteudos' && (selectedArticle === null ? articles.map((item, index) => <Pressable key={item.title} accessibilityRole="button" onPress={() => setSelectedArticle(index)} style={({ pressed }) => pressed && styles.cardPressed}>{card(item.title, item.text + '  Ler conteúdo →')}</Pressable>) : <>
@@ -490,7 +498,7 @@ export default function SprintTwoScreen({ userId, token, darkMode, selectedColor
         {card('Primeiros passos', data.completedActivities.length ? 'Conquista desbloqueada: você concluiu sua primeira prática.' : 'Conclua uma prática para desbloquear sua primeira conquista.')}
         {card('Explorador', data.completedActivities.length >= 3 ? 'Conquista desbloqueada: você experimentou três práticas diferentes.' : `Experimente três práticas diferentes para desbloquear esta conquista (${data.completedActivities.length}/3).`)}
         {card('Cuidado completo', data.completedActivities.length >= 5 ? 'Conquista desbloqueada: você experimentou todas as práticas disponíveis.' : `Experimente todas as cinco práticas para desbloquear esta conquista (${data.completedActivities.length}/5).`)}
-        {card('Constância', data.earnedBadges.includes('constancia') ? 'Conquista desbloqueada: você acumulou 50 pontos.' : 'Acumule 50 pontos em práticas para desbloquear esta conquista.')}
+        {card('Constância', data.earnedBadges.includes('constancia') ? 'Conquista desbloqueada: você acumulou 50 pontos.' : 'Acumule 50 pontos em práticas e desafios diários para desbloquear esta conquista.')}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.text }]}>Conquistas diárias</Text>
           <Text style={[styles.body, { color: theme.muted, marginBottom: 4 }]}>
@@ -500,7 +508,7 @@ export default function SprintTwoScreen({ userId, token, darkMode, selectedColor
         {todayChallenges.map(item => {
           const completed = dailyCompleted.has(item.id);
           return card(item.title, item.detail, actionButton(
-            completed ? 'Concluído ✓' : 'Concluir desafio',
+            completed ? 'Concluído ✓ · +10 pontos' : 'Concluir desafio · +10 pontos',
             () => completeDailyChallenge(item.id),
             true,
             completed,

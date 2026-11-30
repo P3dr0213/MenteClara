@@ -332,7 +332,7 @@ Tema claro/escuro, conteúdos, práticas, metas, conquistas e preferências de l
 
 ### Funcionalidades da Sprint 2 disponíveis no código
 
-A área **Bem-estar** reúne lembretes diários, conteúdos educativos, práticas de autocuidado e relaxamento, metas e pontos/conquistas. A aba de conquistas apresenta três desafios renovados a cada 24 horas, selos de progresso e uma loja onde pontos desbloqueiam temas e ícones cosméticos; compras e seleções sincronizam na conta. Os lembretes usam notificações locais no aparelho; cada aparelho exige permissão própria. A configuração é sincronizada na conta e um agendamento local é recriado quando a permissão está disponível. Se o usuário negar a permissão, o app informa como habilitá-la e não remove lembretes existentes durante a tentativa.
+A área **Bem-estar** reúne lembretes diários, conteúdos educativos, práticas de autocuidado e relaxamento, metas e pontos/conquistas. A aba de conquistas apresenta três desafios renovados a cada 24 horas; cada prática e cada desafio diário concluído concede 10 pontos, e o progresso do desafio também concede o selo do dia. A loja permite desbloquear temas e ícones cosméticos com pontos; compras, saldo e seleções sincronizam na conta. Os lembretes usam notificações locais no aparelho; cada aparelho exige permissão própria. A configuração é sincronizada na conta e um agendamento local é recriado quando a permissão está disponível. Se o usuário negar a permissão, o app informa como habilitá-la e não remove lembretes existentes durante a tentativa.
 
 ## Sprint 3 — dados, sincronização e entrega
 

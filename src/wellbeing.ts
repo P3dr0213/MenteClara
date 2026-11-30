@@ -13,6 +13,7 @@ const emptyState: WellbeingState = {
   goals: [],
   points: 0,
   earnedBadges: [],
+  dailyChallengePoints: 0,
   purchasedCustomizations: [],
   selectedColorTheme: 'classic',
   selectedAppIcon: 'leaf',
@@ -28,6 +29,7 @@ export function wellbeingPayload(state: WellbeingState): Omit<WellbeingState, 'u
     earnedBadges: state.earnedBadges,
     ...(state.dailyCycleStartedAt !== undefined ? { dailyCycleStartedAt: state.dailyCycleStartedAt } : {}),
     ...(state.dailyCompletedChallengeIds !== undefined ? { dailyCompletedChallengeIds: state.dailyCompletedChallengeIds } : {}),
+    ...(state.dailyChallengePoints !== undefined ? { dailyChallengePoints: state.dailyChallengePoints } : {}),
     ...(state.purchasedCustomizations !== undefined ? { purchasedCustomizations: state.purchasedCustomizations } : {}),
     ...(state.selectedColorTheme !== undefined ? { selectedColorTheme: state.selectedColorTheme } : {}),
     ...(state.selectedAppIcon !== undefined ? { selectedAppIcon: state.selectedAppIcon } : {}),
@@ -42,6 +44,7 @@ export function parseWellbeingState(value: unknown): WellbeingState | null {
   const goals = state.goals;
   const dailyCycleStartedAt = state.dailyCycleStartedAt;
   const dailyCompletedChallengeIds = state.dailyCompletedChallengeIds;
+  const dailyChallengePoints = state.dailyChallengePoints;
   const purchasedCustomizations = state.purchasedCustomizations;
   const selectedColorTheme = state.selectedColorTheme;
   const selectedAppIcon = state.selectedAppIcon;
@@ -57,6 +60,7 @@ export function parseWellbeingState(value: unknown): WellbeingState | null {
     (dailyCycleStartedAt !== undefined && (typeof dailyCycleStartedAt !== 'string' || (dailyCycleStartedAt !== '' && !Number.isFinite(Date.parse(dailyCycleStartedAt))))) ||
     (dailyCompletedChallengeIds !== undefined && (!Array.isArray(dailyCompletedChallengeIds) || dailyCompletedChallengeIds.length > 3 ||
       dailyCompletedChallengeIds.some(id => typeof id !== 'string' || !activityIds.has(id)) || new Set(dailyCompletedChallengeIds).size !== dailyCompletedChallengeIds.length)) ||
+    (dailyChallengePoints !== undefined && (typeof dailyChallengePoints !== 'number' || !Number.isSafeInteger(dailyChallengePoints) || dailyChallengePoints < 0 || dailyChallengePoints > 10_000_000)) ||
     (purchasedCustomizations !== undefined && (!Array.isArray(purchasedCustomizations) ||
       purchasedCustomizations.some(id => typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(customizationCosts, id)) ||
       new Set(purchasedCustomizations).size !== purchasedCustomizations.length)) ||
@@ -66,7 +70,8 @@ export function parseWellbeingState(value: unknown): WellbeingState | null {
   }
   if (new Set(goals.map(goal => goal.id)).size !== goals.length) return null;
   const normalizedActivities = [...activities] as string[];
-  const points = normalizedActivities.length * 10;
+  const challengePoints = typeof dailyChallengePoints === 'number' ? dailyChallengePoints : 0;
+  const points = normalizedActivities.length * 10 + challengePoints;
   const purchasedIds = Array.isArray(purchasedCustomizations) ? purchasedCustomizations as string[] : [];
   const spent = pointsSpent(purchasedIds);
   const theme = (typeof selectedColorTheme === 'string' ? selectedColorTheme : 'classic') as NonNullable<WellbeingSnapshot['selectedColorTheme']>;
@@ -84,6 +89,7 @@ export function parseWellbeingState(value: unknown): WellbeingState | null {
     earnedBadges: points >= 50 ? ['constancia'] : [],
     ...(typeof dailyCycleStartedAt === 'string' ? { dailyCycleStartedAt } : {}),
     ...(Array.isArray(dailyCompletedChallengeIds) ? { dailyCompletedChallengeIds: dailyCompletedChallengeIds as string[] } : {}),
+    dailyChallengePoints: challengePoints,
     ...(Array.isArray(purchasedCustomizations) ? { purchasedCustomizations: purchasedIds } : {}),
     ...(typeof selectedColorTheme === 'string' ? { selectedColorTheme: theme } : {}),
     ...(typeof selectedAppIcon === 'string' ? { selectedAppIcon: icon } : {}),
@@ -100,12 +106,17 @@ export function mergeWellbeingStates(current: WellbeingState, incoming: Wellbein
       ? { ...existing, progress: Math.min(existing.target, Math.max(existing.progress, goal.progress)) }
       : goal);
   });
-  const earnedPoints = completedActivities.length * 10;
+  const dailyChallengePoints = Math.max(current.dailyChallengePoints || 0, incoming.dailyChallengePoints || 0);
+  const earnedPoints = completedActivities.length * 10 + dailyChallengePoints;
   const currentTime = Date.parse(current.updatedAt) || 0;
   const incomingTime = Date.parse(incoming.updatedAt) || 0;
   const preferred = incomingTime > currentTime ? incoming : current;
   const purchasedCustomizations = preferred.purchasedCustomizations || [];
   const points = Math.max(0, earnedPoints - pointsSpent(purchasedCustomizations));
+  const sameDailyCycle = Boolean(current.dailyCycleStartedAt) && current.dailyCycleStartedAt === incoming.dailyCycleStartedAt;
+  const dailyCompletedChallengeIds = sameDailyCycle
+    ? [...new Set([...(current.dailyCompletedChallengeIds || []), ...(incoming.dailyCompletedChallengeIds || [])])]
+    : preferred.dailyCompletedChallengeIds || [];
   return {
     reminderEnabled: preferred.reminderEnabled,
     reminderTime: preferred.reminderTime,
@@ -114,7 +125,8 @@ export function mergeWellbeingStates(current: WellbeingState, incoming: Wellbein
     points,
     earnedBadges: earnedPoints >= 50 ? ['constancia'] : [],
     ...(preferred.dailyCycleStartedAt !== undefined ? { dailyCycleStartedAt: preferred.dailyCycleStartedAt } : {}),
-    ...(preferred.dailyCompletedChallengeIds !== undefined ? { dailyCompletedChallengeIds: preferred.dailyCompletedChallengeIds } : {}),
+    ...(preferred.dailyCompletedChallengeIds !== undefined || sameDailyCycle ? { dailyCompletedChallengeIds } : {}),
+    dailyChallengePoints,
     ...(preferred.purchasedCustomizations !== undefined ? { purchasedCustomizations } : {}),
     ...(preferred.selectedColorTheme !== undefined ? { selectedColorTheme: preferred.selectedColorTheme } : {}),
     ...(preferred.selectedAppIcon !== undefined ? { selectedAppIcon: preferred.selectedAppIcon } : {}),
@@ -149,7 +161,7 @@ export async function reconcileWellbeing(userId: string, token: string) {
     const { state: remote } = await api.getWellbeing(token);
     const localTime = Date.parse(local.updatedAt) || 0;
     const remoteTime = Date.parse(remote.updatedAt) || 0;
-    const localHasData = local.goals.length > 0 || local.completedActivities.length > 0 || local.points > 0 || local.reminderEnabled || local.reminderTime !== '20:00' || (local.purchasedCustomizations?.length || 0) > 0;
+    const localHasData = local.goals.length > 0 || local.completedActivities.length > 0 || (local.dailyChallengePoints || 0) > 0 || local.points > 0 || local.reminderEnabled || local.reminderTime !== '20:00' || (local.purchasedCustomizations?.length || 0) > 0;
     if (localTime > remoteTime || (remoteTime === 0 && localHasData)) {
       const state = wellbeingPayload(local);
       const saved = await api.saveWellbeing(token, state);

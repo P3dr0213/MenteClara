@@ -35,6 +35,7 @@ export type WellbeingSnapshot = {
   earnedBadges: string[];
   dailyCycleStartedAt?: string;
   dailyCompletedChallengeIds?: string[];
+  dailyChallengePoints?: number;
   purchasedCustomizations?: string[];
   selectedColorTheme?: 'classic' | 'ocean' | 'lavender' | 'sunset';
   selectedAppIcon?: 'leaf' | 'sun' | 'flower' | 'star' | 'heart';

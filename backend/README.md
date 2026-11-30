@@ -27,7 +27,7 @@ As mensagens são enviadas ao Google para gerar respostas. No nível gratuito, o
 - PUT /api/mood/:id: atualiza registro de humor do proprietario.
 - DELETE /api/mood/:id: exclui registro de humor do proprietario.
 - GET /api/mood/history?period=week ou month: ultimos 7 ou 30 dias corridos, respectivamente.
-- GET /api/user/wellbeing e PUT /api/user/wellbeing: consulta e sincroniza metas, atividades concluidas, pontos, conquistas e preferencia de lembrete da conta.
+- GET /api/user/wellbeing e PUT /api/user/wellbeing: consulta e sincroniza metas, atividades concluidas, desafios diários, pontos, conquistas e preferencia de lembrete da conta. Cada prática e cada desafio diário concedem 10 pontos; o backend calcula o saldo incluindo os pontos acumulados dos desafios.
 - GET /health: verifica disponibilidade do banco.
 - PUT /api/diary/:id: atualiza prompt opcional e resposta da entrada do usuario autenticado.
 - DELETE /api/diary/:id: exclui permanentemente a entrada do usuario autenticado.
