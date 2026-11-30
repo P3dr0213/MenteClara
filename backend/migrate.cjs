@@ -26,31 +26,37 @@ async function main() {
     const appDbPassword = process.env.APP_DB_PASSWORD;
     if (appDbPassword) {
       const { rows } = await client.query(
-        `SELECT CASE
-          WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mente_clara_app')
-            THEN format(
-              'ALTER ROLE mente_clara_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L',
-              $1::text
-            )
-          ELSE format(
+        `SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole
+         FROM pg_roles WHERE rolname = 'mente_clara_app'`,
+      );
+      if (rows.length) {
+        const role = rows[0];
+        if (!role.rolcanlogin || role.rolsuper || role.rolcreatedb || role.rolcreaterole) {
+          throw new Error(
+            'A role mente_clara_app existente precisa ser limitada; revise seus atributos no Supabase antes de implantar.',
+          );
+        }
+      } else {
+        const { rows: statements } = await client.query(
+          `SELECT format(
             'CREATE ROLE mente_clara_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L',
-              $1::text
-          )
-        END AS statement`,
-        [appDbPassword],
-      );
-      await client.query(rows[0].statement);
+            $1::text
+          ) AS statement`,
+          [appDbPassword],
+        );
+        await client.query(statements[0].statement);
 
-      const databaseName = decodeURIComponent(
-        new URL(connectionString).pathname.slice(1),
-      );
-      const databaseIdentifier = `"${databaseName.replace(/"/g, '""')}"`;
-      await client.query(
-        `GRANT CONNECT ON DATABASE ${databaseIdentifier} TO mente_clara_app`,
-      );
-      await client.query(
-        'GRANT USAGE ON SCHEMA public TO mente_clara_app',
-      );
+        const databaseName = decodeURIComponent(
+          new URL(connectionString).pathname.slice(1),
+        );
+        const databaseIdentifier = `"${databaseName.replace(/"/g, '""')}"`;
+        await client.query(
+          `GRANT CONNECT ON DATABASE ${databaseIdentifier} TO mente_clara_app`,
+        );
+        await client.query(
+          'GRANT USAGE ON SCHEMA public TO mente_clara_app',
+        );
+      }
     }
 
     await client.query(`
